@@ -45,8 +45,11 @@ struct LTSKKSFurV2G
     float4 tangentWS : TEXCOORD4;
     float3 bitangentWS : TEXCOORD5;
     float3 furVectorWS : TEXCOORD9;
-    float4 color : COLOR;
-    float3 vertexLightColor : TEXCOORD8;
+    #if !defined(LTSKKS_PASS_FORWARDADD)
+        float3 directLight : TEXCOORD8;
+        float3 lightDirection : TEXCOORD11;
+        float3 indirectLight : TEXCOORD12;
+    #endif
     uint vertexID : TEXCOORD10;
     SHADOW_COORDS(6)
     UNITY_FOG_COORDS(7)
@@ -113,8 +116,12 @@ LTSKKSFurV2G vert(LTSKKSFurAppData v)
     o.bitangentWS = bitangentWS;
     o.uv01 = float4(v.texcoord.xy, v.texcoord1.xy);
     o.uv23 = float4(v.texcoord2.xy, v.texcoord3.xy);
-    o.color = v.color;
-    o.vertexLightColor = LTSKKS_GetVertexLightColor(o.posWS);
+    #if !defined(LTSKKS_PASS_FORWARDADD)
+        LTSKKSOpenLitLightData lighting = LTSKKS_OpenLitBase(o.posWS, _LightDirectionOverride);
+        o.directLight = lighting.directLight;
+        o.lightDirection = lighting.lightDirection;
+        o.indirectLight = lighting.indirectLight;
+    #endif
     o.furVectorWS = furVectorWS;
     o.vertexID = v.vertexID;
     TRANSFER_SHADOW(o);
@@ -162,9 +169,12 @@ void LTSKKS_AppendFurVertex(
     o.bitangentWS = LTSKKS_FurLerp3(v0.bitangentWS, v1.bitangentWS, v2.bitangentWS, factor);
     o.uv01 = LTSKKS_FurLerp3(v0.uv01, v1.uv01, v2.uv01, factor);
     o.uv23 = LTSKKS_FurLerp3(v0.uv23, v1.uv23, v2.uv23, factor);
-    o.color = LTSKKS_FurLerp3(v0.color, v1.color, v2.color, factor);
     o.furLayer = furLayer;
-    o.vertexLightColor = LTSKKS_FurLerp3(v0.vertexLightColor, v1.vertexLightColor, v2.vertexLightColor, factor);
+    #if !defined(LTSKKS_PASS_FORWARDADD)
+        o.directLight = LTSKKS_FurLerp3(v0.directLight, v1.directLight, v2.directLight, factor);
+        o.lightDirection = LTSKKS_FurLerp3(v0.lightDirection, v1.lightDirection, v2.lightDirection, factor);
+        o.indirectLight = LTSKKS_FurLerp3(v0.indirectLight, v1.indirectLight, v2.indirectLight, factor);
+    #endif
     LTSKKS_TransferFurShadowCoord(o, posWS);
     UNITY_TRANSFER_FOG(o, o.pos);
     outStream.Append(o);
@@ -268,8 +278,6 @@ void LTSKKS_ApplyFurAlpha(inout LTSKKSFragData fd, LTSKKSV2F i)
             LTSKKS_ClipSubpassAlpha(fd.col.a, i.pos);
             fd.col *= _PreColor;
             LTSKKS_ClipAlpha(fd.col.a, _PreCutoff);
-        #elif defined(LTSKKS_PASS_FORWARDADD)
-            fd.col.a = saturate(fd.col.a * _AlphaBoostFA);
         #endif
     #endif
 }
@@ -321,13 +329,18 @@ float4 frag(LTSKKSV2F i, fixed facing : VFACE) : SV_Target
     fd.albedo = fd.col.rgb;
     LTSKKS_ApplyShadow(fd);
     LTSKKS_ApplyMainLayersAfterLighting(fd);
+    #if defined(LTSKKS_PASS_FORWARDADD) && !defined(LTSKKS_FUR_PRE)
+        fd.col = LTSKKS_PremultiplyTransparentColor(fd.col);
+    #endif
     LTSKKS_ApplyRimShade(fd);
     LTSKKS_ApplyFurAOAndRim(fd, i);
     LTSKKS_ApplyDissolveEmission(fd);
 
     fd.col.rgb = (fd.facing < 0.0) ? lerp(fd.col.rgb, _BackfaceColor.rgb * fd.lightColor, _BackfaceColor.a) : fd.col.rgb;
     fd.col.rgb = min(fd.col.rgb, float3(_BeforeExposureLimit, _BeforeExposureLimit, _BeforeExposureLimit));
-    fd.col = LTSKKS_PremultiplyTransparentColor(fd.col);
+    #if !defined(LTSKKS_PASS_FORWARDADD)
+        fd.col = LTSKKS_PremultiplyTransparentColor(fd.col);
+    #endif
     UNITY_APPLY_FOG(i.fogCoord, fd.col);
     return fd.col;
 }

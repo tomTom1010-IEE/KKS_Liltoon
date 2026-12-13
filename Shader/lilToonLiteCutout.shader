@@ -136,6 +136,7 @@ Shader "lilToonLiteCutout"
             ZWrite Off
             ZTest [_ZTest]
             Blend One One, Zero One
+            BlendOp Max, Max
             CGPROGRAM
             #pragma target 3.0
             #pragma vertex vert

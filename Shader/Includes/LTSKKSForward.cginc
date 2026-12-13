@@ -45,13 +45,15 @@ LTSKKSV2F vert(LTSKKSAppData v)
     o.bitangentWS = cross(normalize(o.normalWS), normalize(o.tangentWS.xyz)) * o.tangentWS.w;
     o.uv01 = float4(v.texcoord.xy, v.texcoord1.xy);
     o.uv23 = float4(v.texcoord2.xy, v.texcoord3.xy);
-    o.color = v.color;
+    #if defined(LTSKKS_KKS_SKIN)
+        o.color = v.color;
+    #endif
     #if defined(LTSKKS_PASS_FUR)
         o.furLayer = -2.0;
     #elif defined(LTSKKS_REFRACTION) || defined(LTSKKS_GEM)
         o.grabPos = ComputeGrabScreenPos(o.pos);
     #endif
-    o.vertexLightColor = LTSKKS_GetVertexLightColor(o.posWS);
+    LTSKKS_TransferLighting(o, v);
     TRANSFER_SHADOW(o);
     UNITY_TRANSFER_FOG(o, o.pos);
     return o;
@@ -116,6 +118,10 @@ float4 frag(LTSKKSV2F i, fixed facing : VFACE) : SV_Target
         LTSKKS_ApplyRimShade(fd);
         #if !defined(LTSKKS_PASS_FORWARDADD)
             LTSKKS_ApplyBacklight(fd);
+        #elif !defined(LTSKKS_KKS_HAIR_FRONT_EYE)
+            // Fade the lit surface once. Specular, MatCap and rim have their
+            // own transparency controls; the KKS eye stencil covers all layers.
+            fd.col = LTSKKS_PremultiplyTransparentColor(fd.col);
         #endif
         #if defined(LTSKKS_REFRACTION) && !defined(LTSKKS_PASS_FORWARDADD)
             LTSKKS_ApplyRefraction(fd, i.grabPos);
@@ -134,7 +140,9 @@ float4 frag(LTSKKSV2F i, fixed facing : VFACE) : SV_Target
         fd.col.rgb = (fd.facing < 0.0) ? lerp(fd.col.rgb, _BackfaceColor.rgb * fd.lightColor, _BackfaceColor.a) : fd.col.rgb;
     #endif
     fd.col.rgb = min(fd.col.rgb, float3(_BeforeExposureLimit, _BeforeExposureLimit, _BeforeExposureLimit));
-    fd.col = LTSKKS_PremultiplyTransparentColor(fd.col);
+    #if !defined(LTSKKS_PASS_FORWARDADD) || defined(LTSKKS_KKS_HAIR_FRONT_EYE)
+        fd.col = LTSKKS_PremultiplyTransparentColor(fd.col);
+    #endif
     #if defined(LTSKKS_GEM)
         UNITY_APPLY_FOG_COLOR(i.fogCoord, fd.col, float4(0.0, 0.0, 0.0, 0.0));
     #else

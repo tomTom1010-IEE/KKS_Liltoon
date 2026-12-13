@@ -117,7 +117,7 @@ float4 LTSKKS_SampleShadowColorTex3rd(float3 albedo, float2 uvMain)
     return lerp(normalColor, lutColor, step(0.5, _ShadowColorType) * step(_ShadowColorType, 1.5));
 }
 
-void LTSKKS_ApplyShadow(inout LTSKKSFragData fd)
+void LTSKKS_ShadeSurface(inout LTSKKSFragData fd)
 {
     if(_UseShadow < 0.5)
     {
@@ -163,10 +163,24 @@ void LTSKKS_ApplyShadow(inout LTSKKSFragData fd)
         strengthMask.r = strengthMask.a;
     }
 
-    float calculatedShadow = saturate(fd.attenuation + distance(fd.L, fd.origL));
-    lns.x *= lerp(1.0, calculatedShadow, saturate(_ShadowReceive));
-    lns.y *= lerp(1.0, calculatedShadow, saturate(_Shadow2ndReceive));
-    lns.z *= lerp(1.0, calculatedShadow, saturate(_Shadow3rdReceive));
+    // ForwardAdd already includes point/spot range attenuation in lightColor.
+    // Only use the BRP shadow signal to move the toon terminator.
+    #if defined(SHADOWS_SCREEN) || defined(SHADOWS_SHADOWMASK)
+        float calculatedShadow = saturate(fd.attenuation + distance(fd.L, fd.origL));
+        lns.x *= lerp(1.0, calculatedShadow, saturate(_ShadowReceive));
+        lns.y *= lerp(1.0, calculatedShadow, saturate(_Shadow2ndReceive));
+        lns.z *= lerp(1.0, calculatedShadow, saturate(_Shadow3rdReceive));
+    #endif
+
+    #if defined(LTSKKS_KKS_SKIN)
+        // Replace only the post-AO source; preserve the original pre-AO path.
+        if(_ShadowPostAO > 0.5 && _UseDetailMaskForShadowPost > 0.5)
+        {
+            float2 detailUV = LTSKKS_CalcUV(fd.uv0, _DetailMask_ST);
+            float detailAO = 1.0 - LTSKKS_SAMPLE_KKS_SKIN(_DetailMask, detailUV).g;
+            borderMask.rgb = float3(detailAO, detailAO, detailAO);
+        }
+    #endif
 
     borderMask.r = saturate(borderMask.r * _ShadowAOShift.x + _ShadowAOShift.y);
     borderMask.g = saturate(borderMask.g * _ShadowAOShift.z + _ShadowAOShift.w);
@@ -197,6 +211,9 @@ void LTSKKS_ApplyShadow(inout LTSKKSFragData fd)
     float bfshadow = (fd.facing < 0.0) ? 1.0 - saturate(_BackfaceForceShadow) : 1.0;
     lns *= bfshadow;
 
+    // Specular, MatCap and rim use the band before diffuse strength mixing.
+    fd.shadowmix = lns.x;
+
     float shadowStrength = saturate(_ShadowStrength);
     #if defined(UNITY_COLORSPACE_GAMMA)
         shadowStrength = pow(max(shadowStrength, 0.0), 2.2);
@@ -205,13 +222,13 @@ void LTSKKS_ApplyShadow(inout LTSKKSFragData fd)
     {
         float3 flatN = normalize(mul((float3x3)unity_ObjectToWorld, float3(0.0, 0.25, 1.0)));
         float lnFlat = saturate((dot(flatN, fd.L) + _ShadowFlatBorder) / max(_ShadowFlatBlur, 0.0001));
-        lnFlat *= lerp(1.0, calculatedShadow, saturate(_ShadowReceive));
+        #if defined(SHADOWS_SCREEN) || defined(SHADOWS_SHADOWMASK)
+            lnFlat *= lerp(1.0, calculatedShadow, saturate(_ShadowReceive));
+        #endif
         lns = lerp(float4(lnFlat, lnFlat, lnFlat, lnFlat), lns, strengthMask.r);
     }
     else shadowStrength *= strengthMask.r;
     lns.x = lerp(1.0, lns.x, shadowStrength);
-
-    fd.shadowmix = lns.x;
 
     float4 shadowColorTex = LTSKKS_SampleShadowColorTex1st(fd.albedo, fd.uvMain);
     float4 shadow2ndColorTex = LTSKKS_SampleShadowColorTex2nd(fd.albedo, fd.uvMain);
@@ -239,6 +256,16 @@ void LTSKKS_ApplyShadow(inout LTSKKSFragData fd)
     indirectCol = min(indirectCol, directCol);
     indirectCol = lerp(indirectCol, directCol, saturate(lns.w) * _ShadowBorderColor.rgb);
     fd.col.rgb = lerp(indirectCol, directCol, saturate(lns.x));
+}
+
+void LTSKKS_ApplyShadow(inout LTSKKSFragData fd)
+{
+    LTSKKS_ShadeSurface(fd);
+    #if !defined(LTSKKS_PASS_FORWARDADD)
+        // AsUnlit may raise the corrected color above a sub-white light cap.
+        fd.lightColor = min(fd.lightColor, _LightMaxLimit);
+        fd.col.rgb = min(fd.col.rgb, fd.albedo * _LightMaxLimit);
+    #endif
 }
 
 void LTSKKS_ApplyRimShade(inout LTSKKSFragData fd)

@@ -174,7 +174,7 @@ void LTSKKS_ApplyReflection(inout LTSKKSFragData fd)
     {
         float attenuation = 1.0;
         #if defined(LTSKKS_PASS_FORWARDADD)
-            attenuation = fd.shadowmix;
+            attenuation = fd.shadowmix * fd.attenuation;
         #elif defined(SHADOWS_SCREEN)
             attenuation = fd.shadowmix;
         #else

@@ -6,6 +6,7 @@
 #include "AutoLight.cginc"
 #include "LTSKKSCommon.cginc"
 #include "LTSKKSLiteInput.cginc"
+#include "LTSKKSOpenLit.cginc"
 #include "LTSKKSLiteAlpha.cginc"
 
 struct LTSKKSLiteAppData
@@ -26,38 +27,16 @@ struct LTSKKSLiteV2F
     float4 uv23 : TEXCOORD1;
     float3 posWS : TEXCOORD2;
     float3 normalWS : TEXCOORD3;
-    float3 vertexLight : TEXCOORD4;
+    #if !defined(LTSKKS_LITE_FORWARDADD)
+        float3 directLight : TEXCOORD4;
+        float3 lightDirection : TEXCOORD7;
+        float3 indirectLight : TEXCOORD8;
+    #endif
     SHADOW_COORDS(5)
     UNITY_FOG_COORDS(6)
     UNITY_VERTEX_INPUT_INSTANCE_ID
     UNITY_VERTEX_OUTPUT_STEREO
 };
-
-float3 LTSKKS_LiteLightOptions(float3 color)
-{
-    color = min(max(color, _LightMinLimit.xxx), _LightMaxLimit.xxx);
-    float gray = dot(color, float3(0.299, 0.587, 0.114));
-    color = lerp(color, gray.xxx, saturate(_MonochromeLighting));
-    return lerp(color, 1.0, saturate(_AsUnlit));
-}
-
-float3 LTSKKS_LiteVertexLights(float3 posWS)
-{
-    float3 color = 0.0;
-    #if defined(VERTEXLIGHT_ON)
-        float4 x = unity_4LightPosX0 - posWS.x;
-        float4 y = unity_4LightPosY0 - posWS.y;
-        float4 z = unity_4LightPosZ0 - posWS.z;
-        float4 lengthSq = x*x + y*y + z*z + 0.000001;
-        float4 atten = saturate(saturate((25.0 - lengthSq * unity_4LightAtten0) * 0.111375) / (0.987725 + lengthSq * unity_4LightAtten0));
-        atten *= saturate(_VertexLightStrength);
-        color += unity_LightColor[0].rgb * atten.x;
-        color += unity_LightColor[1].rgb * atten.y;
-        color += unity_LightColor[2].rgb * atten.z;
-        color += unity_LightColor[3].rgb * atten.w;
-    #endif
-    return color;
-}
 
 float LTSKKS_LiteToon(float value, float border, float blur)
 {
@@ -84,7 +63,12 @@ LTSKKSLiteV2F vert(LTSKKSLiteAppData v)
     o.normalWS = UnityObjectToWorldNormal(v.normal);
     o.uv01 = float4(v.texcoord.xy, v.texcoord1.xy);
     o.uv23 = float4(v.texcoord2.xy, v.texcoord3.xy);
-    o.vertexLight = LTSKKS_LiteVertexLights(o.posWS);
+    #if !defined(LTSKKS_LITE_FORWARDADD)
+        LTSKKSOpenLitLightData lighting = LTSKKS_OpenLitBase(o.posWS, float4(0.001, 0.002, 0.001, 0.0));
+        o.directLight = lighting.directLight;
+        o.lightDirection = lighting.lightDirection;
+        o.indirectLight = lighting.indirectLight;
+    #endif
     TRANSFER_SHADOW(o);
     UNITY_TRANSFER_FOG(o, o.pos);
     return o;
@@ -104,26 +88,25 @@ float4 frag(LTSKKSLiteV2F i, fixed facing : VFACE) : SV_Target
     float3 N = normalize(i.normalWS);
     if(facing < 0.0 && _FlipNormal > 0.5) N = -N;
     float3 V = normalize(_WorldSpaceCameraPos.xyz - i.posWS);
-    float3 L = normalize(_WorldSpaceLightPos0.xyz - i.posWS * _WorldSpaceLightPos0.w);
-    UNITY_LIGHT_ATTENUATION(attenuation, i, i.posWS);
-
-    float3 rawLight = _LightColor0.rgb * attenuation * _lilDirectionalLightStrength;
-    #if !defined(LTSKKS_LITE_FORWARDADD)
-        rawLight += i.vertexLight;
+    #if defined(LTSKKS_LITE_FORWARDADD)
+        UNITY_LIGHT_ATTENUATION(attenuation, i, i.posWS);
+        float3 L = normalize(UnityWorldSpaceLightDir(i.posWS));
+        float3 lightColor = LTSKKS_OpenLitCorrectAdditionalLight(
+            _LightColor0.rgb * attenuation, _LightMaxLimit, _MonochromeLighting, _AsUnlit);
+    #else
+        float3 L = i.lightDirection;
+        float3 lightColor = i.directLight;
     #endif
-    float3 lightColor = LTSKKS_LiteLightOptions(rawLight);
     float ln = dot(N, L);
     float ln01 = saturate(ln * 0.5 + 0.5);
 
-    #if !defined(LTSKKS_LITE_FORWARDADD)
-        if(_UseMatCap > 0.5)
-        {
-            float2 matUV = LTSKKS_CalcMatCapUV(i.uv01.zw, N, V, _MatCapTex_ST, _MatCapBlendUV1.xy, _MatCapZRotCancel, _MatCapPerspective, _MatCapVRParallaxStrength);
-            float3 matcap = LTSKKS_SAMPLE_TEX(_MatCapTex, matUV).rgb;
-            float3 combined = (_MatCapMul > 0.5) ? mainColor.rgb * matcap : mainColor.rgb + matcap;
-            mainColor.rgb = lerp(mainColor.rgb, combined, triMask.r);
-        }
-    #endif
+    if(_UseMatCap > 0.5)
+    {
+        float2 matUV = LTSKKS_CalcMatCapUV(i.uv01.zw, N, V, _MatCapTex_ST, _MatCapBlendUV1.xy, _MatCapZRotCancel, _MatCapPerspective, _MatCapVRParallaxStrength);
+        float3 matcap = LTSKKS_SAMPLE_TEX(_MatCapTex, matUV).rgb;
+        float3 combined = (_MatCapMul > 0.5) ? mainColor.rgb * matcap : mainColor.rgb + matcap;
+        mainColor.rgb = lerp(mainColor.rgb, combined, triMask.r);
+    }
 
     float3 albedo = mainColor.rgb;
     float shadowMix = 1.0;
@@ -139,26 +122,29 @@ float4 frag(LTSKKSLiteV2F i, fixed facing : VFACE) : SV_Target
         borderShade *= backfaceShadow;
         shadowMix = shade1;
 
-        #if defined(LTSKKS_LITE_FORWARDADD)
-            color = albedo * lightColor * shade1;
-        #else
-            float4 shadow1 = LTSKKS_SAMPLE_TEX(_ShadowColorTex, uvMain);
-            float4 shadow2 = LTSKKS_SAMPLE_TEX(_Shadow2ndColorTex, uvMain);
-            float3 indirect = lerp(albedo, shadow1.rgb, shadow1.a);
-            indirect = lerp(indirect, shadow2.rgb, shadow2.a * (1.0 - shade2));
-            float3 direct = albedo * lightColor;
-            indirect *= lightColor;
-            float env = saturate(dot(max(ShadeSH9(float4(N, 1.0)), 0.0), float3(0.299, 0.587, 0.114)) * _ShadowEnvStrength);
+        float4 shadow1 = LTSKKS_SAMPLE_TEX(_ShadowColorTex, uvMain);
+        float4 shadow2 = LTSKKS_SAMPLE_TEX(_Shadow2ndColorTex, uvMain);
+        float3 indirect = lerp(albedo, shadow1.rgb, shadow1.a);
+        indirect = lerp(indirect, shadow2.rgb, shadow2.a * (1.0 - shade2));
+        float3 direct = albedo * lightColor;
+        indirect *= lightColor;
+        #if !defined(LTSKKS_LITE_FORWARDADD)
+            float3 env = saturate(i.indirectLight * _ShadowEnvStrength);
             indirect = lerp(indirect, albedo, env);
-            indirect = min(indirect, direct);
-            indirect = lerp(indirect, direct, borderShade * _ShadowBorderColor.rgb);
-            color = lerp(indirect, direct, shade1);
         #endif
+        indirect = min(indirect, direct);
+        indirect = lerp(indirect, direct, borderShade * _ShadowBorderColor.rgb);
+        color = lerp(indirect, direct, shade1);
     }
     else
     {
         color = albedo * lightColor;
     }
+
+    #if !defined(LTSKKS_LITE_FORWARDADD)
+        lightColor = min(lightColor, _LightMaxLimit);
+        color = min(color, albedo * _LightMaxLimit);
+    #endif
 
     float nv = abs(dot(N, V));
     if(_UseRim > 0.5)
@@ -166,7 +152,7 @@ float4 frag(LTSKKSLiteV2F i, fixed facing : VFACE) : SV_Target
         float rim = pow(saturate(1.0 - nv), _RimFresnelPower);
         rim = LTSKKS_LiteToon(rim, _RimBorder, _RimBlur);
         rim = lerp(rim, rim * shadowMix, saturate(_RimShadowMask));
-        color += rim * triMask.g * _RimColor.rgb * lightColor * _RimColor.a;
+        color += rim * triMask.g * _RimColor.rgb * lightColor;
     }
 
     #if !defined(LTSKKS_LITE_FORWARDADD)

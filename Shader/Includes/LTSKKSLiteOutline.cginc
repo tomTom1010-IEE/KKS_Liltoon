@@ -6,6 +6,7 @@
 #include "AutoLight.cginc"
 #include "LTSKKSCommon.cginc"
 #include "LTSKKSLiteInput.cginc"
+#include "LTSKKSOpenLit.cginc"
 #include "LTSKKSLiteAlpha.cginc"
 
 struct LTSKKSLiteOutlineAppData
@@ -23,6 +24,7 @@ struct LTSKKSLiteOutlineV2F
     float2 uvOutline : TEXCOORD0;
     float2 uvMain : TEXCOORD1;
     float3 posWS : TEXCOORD2;
+    float3 directLight : TEXCOORD5;
     SHADOW_COORDS(3)
     UNITY_FOG_COORDS(4)
     UNITY_VERTEX_INPUT_INSTANCE_ID
@@ -47,6 +49,7 @@ LTSKKSLiteOutlineV2F vert(LTSKKSLiteOutlineAppData v)
 
     o.pos = UnityObjectToClipPos(v.vertex);
     o.posWS = mul(unity_ObjectToWorld, v.vertex).xyz;
+    o.directLight = LTSKKS_OpenLitBase(o.posWS, float4(0.001, 0.002, 0.001, 0.0)).directLight;
     o.uvOutline = LTSKKS_CalcUV(v.texcoord.xy, _OutlineTex_ST, _OutlineTex_ScrollRotate);
     o.uvMain = LTSKKS_CalcUV(v.texcoord.xy, _MainTex_ST, _MainTex_ScrollRotate);
     TRANSFER_SHADOW(o);
@@ -61,12 +64,8 @@ float4 frag(LTSKKSLiteOutlineV2F i) : SV_Target
     float alpha = LTSKKS_LiteSampleAlpha(i.uvMain);
     LTSKKS_LiteClipForwardAlpha(alpha);
 
-    UNITY_LIGHT_ATTENUATION(attenuation, i, i.posWS);
-    float3 lightColor = _LightColor0.rgb * attenuation * _lilDirectionalLightStrength;
-    lightColor = min(max(lightColor, _LightMinLimit.xxx), _LightMaxLimit.xxx);
-    lightColor = lerp(lightColor, 1.0, saturate(_AsUnlit));
     float4 color = LTSKKS_SAMPLE_TEX(_OutlineTex, i.uvOutline) * _OutlineColor;
-    color.rgb = lerp(color.rgb, color.rgb * lightColor, saturate(_OutlineEnableLighting));
+    color.rgb = lerp(color.rgb, color.rgb * min(i.directLight, _LightMaxLimit), saturate(_OutlineEnableLighting));
     color.a *= alpha;
     color = LTSKKS_LiteFinalizeAlpha(color);
     UNITY_APPLY_FOG(i.fogCoord, color);

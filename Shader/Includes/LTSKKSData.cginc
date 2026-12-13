@@ -1,6 +1,8 @@
 #ifndef LTSKKS_DATA_INCLUDED
 #define LTSKKS_DATA_INCLUDED
 
+#include "LTSKKSOpenLit.cginc"
+
 struct LTSKKSAppData
 {
     float4 vertex : POSITION;
@@ -11,6 +13,9 @@ struct LTSKKSAppData
     float4 texcoord2 : TEXCOORD2;
     float4 texcoord3 : TEXCOORD3;
     float4 color : COLOR;
+    #if defined(LTSKKS_TESS_VERTEX_LIGHT)
+        float3 tessVertexLight : TEXCOORD4;
+    #endif
     UNITY_VERTEX_INPUT_INSTANCE_ID
 };
 
@@ -23,13 +28,19 @@ struct LTSKKSV2F
     float3 normalWS : TEXCOORD3;
     float4 tangentWS : TEXCOORD4;
     float3 bitangentWS : TEXCOORD5;
-    float4 color : COLOR;
+    #if defined(LTSKKS_KKS_SKIN)
+        float4 color : COLOR;
+    #endif
     #if defined(LTSKKS_PASS_FUR)
         float furLayer : TEXCOORD9;
     #elif defined(LTSKKS_REFRACTION) || defined(LTSKKS_GEM)
         float4 grabPos : TEXCOORD9;
     #endif
-    float3 vertexLightColor : TEXCOORD8;
+    #if !defined(LTSKKS_PASS_FORWARDADD)
+        float3 directLight : TEXCOORD8;
+        float3 lightDirection : TEXCOORD10;
+        float3 indirectLight : TEXCOORD11;
+    #endif
     SHADOW_COORDS(6)
     UNITY_FOG_COORDS(7)
     UNITY_VERTEX_INPUT_INSTANCE_ID
