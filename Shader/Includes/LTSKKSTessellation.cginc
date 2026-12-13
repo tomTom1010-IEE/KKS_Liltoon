@@ -13,6 +13,10 @@ struct LTSKKSTessellationFactors
 
 LTSKKS_TESS_APPDATA vertTess(LTSKKS_TESS_APPDATA v)
 {
+    #if defined(LTSKKS_TESS_VERTEX_LIGHT)
+        UNITY_SETUP_INSTANCE_ID(v);
+        v.tessVertexLight = LTSKKS_OpenLitVertexLights(mul(unity_ObjectToWorld, v.vertex).xyz);
+    #endif
     return v;
 }
 
@@ -105,6 +109,9 @@ LTSKKS_TESS_OUTPUT domain(LTSKKSTessellationFactors tessFactors, const OutputPat
     output.texcoord2 = input[0].texcoord2 * bary.x + input[1].texcoord2 * bary.y + input[2].texcoord2 * bary.z;
     output.texcoord3 = input[0].texcoord3 * bary.x + input[1].texcoord3 * bary.y + input[2].texcoord3 * bary.z;
     output.color = input[0].color * bary.x + input[1].color * bary.y + input[2].color * bary.z;
+    #if defined(LTSKKS_TESS_VERTEX_LIGHT)
+        output.tessVertexLight = input[0].tessVertexLight * bary.x + input[1].tessVertexLight * bary.y + input[2].tessVertexLight * bary.z;
+    #endif
 
     output.normal = normalize(output.normal);
     output.tangent.xyz = normalize(output.tangent.xyz);

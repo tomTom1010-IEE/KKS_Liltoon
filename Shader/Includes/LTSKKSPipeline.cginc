@@ -1,14 +1,13 @@
 ﻿#ifndef LTSKKS_PIPELINE_INCLUDED
 #define LTSKKS_PIPELINE_INCLUDED
 
-#include "LTSKKSOpenLit.cginc"
-
-float3 LTSKKS_GetVertexLightColor(float3 posWS)
+void LTSKKS_TransferLighting(inout LTSKKSV2F o, LTSKKSAppData v)
 {
-    #if !defined(LTSKKS_PASS_FORWARDADD) && UNITY_SHOULD_SAMPLE_SH
-        return LTSKKS_OpenLitComputeAdditionalLights(posWS) * saturate(_VertexLightStrength);
-    #else
-        return 0.0;
+    #if !defined(LTSKKS_PASS_FORWARDADD)
+        LTSKKSOpenLitLightData lighting = LTSKKS_OpenLitBase(o.posWS, _LightDirectionOverride, LTSKKS_VERTEX_LIGHT(v, o.posWS));
+        o.directLight = lighting.directLight;
+        o.lightDirection = lighting.lightDirection;
+        o.indirectLight = lighting.indirectLight;
     #endif
 }
 
@@ -38,24 +37,10 @@ void LTSKKS_PrepareLighting(inout LTSKKSFragData fd, LTSKKSV2F i)
             _AsUnlit);
         fd.indLightColor = 0.0;
     #else
-        LTSKKSOpenLitLightData lightData;
-        LTSKKS_OpenLitComputeLights(
-            lightData,
-            _LightDirectionOverride,
-            fd.posWS,
-            _lilDirectionalLightStrength);
-        lightData.directLight += i.vertexLightColor;
-        LTSKKS_OpenLitCorrectBaseLights(
-            lightData,
-            _LightMinLimit,
-            _LightMaxLimit,
-            _MonochromeLighting,
-            _AsUnlit);
-
-        fd.origL = normalize(UnityWorldSpaceLightDir(fd.posWS));
-        fd.L = lightData.lightDirection;
-        fd.lightColor = lightData.directLight;
-        fd.indLightColor = lightData.indirectLight;
+        fd.origL = _WorldSpaceLightPos0.xyz;
+        fd.L = i.lightDirection;
+        fd.lightColor = i.directLight;
+        fd.indLightColor = i.indirectLight;
     #endif
 
     fd.H = normalize(fd.L + fd.V);

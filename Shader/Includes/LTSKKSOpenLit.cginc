@@ -100,19 +100,21 @@ void LTSKKS_OpenLitComputeLights(
     float3 mainLightColor = _LightColor0.rgb * directionalLightStrength;
     float3 mainDirection = _WorldSpaceLightPos0.xyz * LTSKKS_OpenLitLuminance(mainLightColor);
 
+    float3 shDirection = 0.0;
     #if !defined(LIGHTMAP_ON) && UNITY_SHOULD_SAMPLE_SH
-        float3 shDirection = (ltskksOpenLitSHAr.xyz + ltskksOpenLitSHAg.xyz + ltskksOpenLitSHAb.xyz) * (1.0 / 3.0);
-        float3 shDirectionAbs = float3(shDirection.x, abs(shDirection.y), shDirection.z);
-    #else
-        float3 shDirectionAbs = 0.0;
+        shDirection = (ltskksOpenLitSHAr.xyz + ltskksOpenLitSHAg.xyz + ltskksOpenLitSHAb.xyz) * (1.0 / 3.0);
     #endif
 
+    // Only the toon terminator uses the upward bias and material override.
+    float3 shDirectionAbs = float3(shDirection.x, abs(shDirection.y), shDirection.z);
     float3 combinedDirection = shDirectionAbs + mainDirection + LTSKKS_OpenLitCustomLightDirection(lightDirectionOverride);
     lightData.lightDirection = (dot(combinedDirection, combinedDirection) > 0.000001)
         ? normalize(combinedDirection)
         : float3(0.0, 1.0, 0.0);
 
-    LTSKKS_OpenLitShadeSH9ToonDouble(lightData.lightDirection, lightData.directLight, lightData.indirectLight);
+    float3 shSample = shDirection + mainDirection;
+    shSample = dot(shSample, shSample) < 0.000001 ? 0.0 : normalize(shSample);
+    LTSKKS_OpenLitShadeSH9ToonDouble(shSample, lightData.directLight, lightData.indirectLight);
     lightData.directLight += mainLightColor;
 }
 
@@ -127,7 +129,6 @@ void LTSKKS_OpenLitCorrectBaseLights(
     float directGray = LTSKKS_OpenLitGray(lightData.directLight);
     lightData.directLight = lerp(lightData.directLight, float3(directGray, directGray, directGray), saturate(monochromeLighting));
     lightData.directLight = lerp(lightData.directLight, 1.0, saturate(asUnlit));
-    lightData.indirectLight = clamp(lightData.indirectLight, 0.0, lightMaxLimit);
 }
 
 float3 LTSKKS_OpenLitCorrectAdditionalLight(float3 lightColor, float lightMaxLimit, float monochromeLighting, float asUnlit)
@@ -138,25 +139,54 @@ float3 LTSKKS_OpenLitCorrectAdditionalLight(float3 lightColor, float lightMaxLim
     return lerp(lightColor, 0.0, saturate(asUnlit));
 }
 
-float3 LTSKKS_OpenLitComputeAdditionalLights(float3 positionWS)
+float3 LTSKKS_OpenLitVertexLights(float3 positionWS)
 {
-    float4 toLightX = unity_4LightPosX0 - positionWS.x;
-    float4 toLightY = unity_4LightPosY0 - positionWS.y;
-    float4 toLightZ = unity_4LightPosZ0 - positionWS.z;
+    // BRP can supply SH without binding a valid vertex-light list.
+    #if defined(VERTEXLIGHT_ON) && UNITY_SHOULD_SAMPLE_SH
+        float4 toLightX = unity_4LightPosX0 - positionWS.x;
+        float4 toLightY = unity_4LightPosY0 - positionWS.y;
+        float4 toLightZ = unity_4LightPosZ0 - positionWS.z;
 
-    float4 lengthSq = toLightX * toLightX + 0.000001;
-    lengthSq += toLightY * toLightY;
-    lengthSq += toLightZ * toLightZ;
+        float4 lengthSq = toLightX * toLightX + 0.000001;
+        lengthSq += toLightY * toLightY;
+        lengthSq += toLightZ * toLightZ;
 
-    float4 attenuation = saturate(
-        saturate((25.0 - lengthSq * unity_4LightAtten0) * 0.111375) /
-        (0.987725 + lengthSq * unity_4LightAtten0));
+        float4 attenuation = saturate(
+            saturate((25.0 - lengthSq * unity_4LightAtten0) * 0.111375) /
+            (0.987725 + lengthSq * unity_4LightAtten0));
 
-    float3 additionalLight = unity_LightColor[0].rgb * attenuation.x;
-    additionalLight += unity_LightColor[1].rgb * attenuation.y;
-    additionalLight += unity_LightColor[2].rgb * attenuation.z;
-    additionalLight += unity_LightColor[3].rgb * attenuation.w;
-    return additionalLight;
+        float3 additionalLight = unity_LightColor[0].rgb * attenuation.x;
+        additionalLight += unity_LightColor[1].rgb * attenuation.y;
+        additionalLight += unity_LightColor[2].rgb * attenuation.z;
+        additionalLight += unity_LightColor[3].rgb * attenuation.w;
+        return additionalLight * saturate(_VertexLightStrength);
+    #else
+        return 0.0;
+    #endif
+}
+
+// Unity 2019 specializes VERTEXLIGHT_ON only in the vertex program. The
+// tessellation domain must use the contribution from the control points.
+#if defined(LTSKKS_TESS_APPDATA) && !defined(LTSKKS_PASS_FORWARDADD) && !defined(LTSKKS_PASS_OUTLINE_SHADOWCASTER)
+    #define LTSKKS_TESS_VERTEX_LIGHT
+    #define LTSKKS_VERTEX_LIGHT(v, posWS) (v).tessVertexLight
+#else
+    #define LTSKKS_VERTEX_LIGHT(v, posWS) LTSKKS_OpenLitVertexLights(posWS)
+#endif
+
+LTSKKSOpenLitLightData LTSKKS_OpenLitBase(float3 positionWS, float4 directionOverride, float3 vertexLight)
+{
+    LTSKKSOpenLitLightData lighting;
+    LTSKKS_OpenLitComputeLights(lighting, directionOverride, positionWS, _lilDirectionalLightStrength);
+    // BRP mode 3: vertex lights change intensity, never the toon direction.
+    lighting.directLight += vertexLight;
+    LTSKKS_OpenLitCorrectBaseLights(lighting, _LightMinLimit, _LightMaxLimit, _MonochromeLighting, _AsUnlit);
+    return lighting;
+}
+
+LTSKKSOpenLitLightData LTSKKS_OpenLitBase(float3 positionWS, float4 directionOverride)
+{
+    return LTSKKS_OpenLitBase(positionWS, directionOverride, LTSKKS_OpenLitVertexLights(positionWS));
 }
 
 #endif

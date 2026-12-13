@@ -20,45 +20,11 @@ struct LTSKKSOutlineAppData
     float4 texcoord2 : TEXCOORD2;
     float4 texcoord3 : TEXCOORD3;
     float4 color : COLOR;
+    #if defined(LTSKKS_TESS_VERTEX_LIGHT)
+        float3 tessVertexLight : TEXCOORD4;
+    #endif
     UNITY_VERTEX_INPUT_INSTANCE_ID
 };
-
-float3 LTSKKS_OutlineGetVertexLightColor(float3 posWS)
-{
-    #if !defined(LTSKKS_PASS_FORWARDADD) && UNITY_SHOULD_SAMPLE_SH
-        return LTSKKS_OpenLitComputeAdditionalLights(posWS) * saturate(_VertexLightStrength);
-    #else
-        return 0.0;
-    #endif
-}
-
-void LTSKKS_OutlinePrepareLighting(float3 posWS, float attenuation, out float3 lightDirection, out float3 lightColor)
-{
-    #if defined(LTSKKS_PASS_FORWARDADD)
-        lightDirection = normalize(UnityWorldSpaceLightDir(posWS));
-        lightColor = LTSKKS_OpenLitCorrectAdditionalLight(
-            _LightColor0.rgb * attenuation,
-            _LightMaxLimit,
-            _MonochromeLighting,
-            _AsUnlit);
-    #else
-        LTSKKSOpenLitLightData lightData;
-        LTSKKS_OpenLitComputeLights(
-            lightData,
-            _LightDirectionOverride,
-            posWS,
-            _lilDirectionalLightStrength);
-        lightData.directLight += LTSKKS_OutlineGetVertexLightColor(posWS);
-        LTSKKS_OpenLitCorrectBaseLights(
-            lightData,
-            _LightMinLimit,
-            _LightMaxLimit,
-            _MonochromeLighting,
-            _AsUnlit);
-        lightDirection = lightData.lightDirection;
-        lightColor = lightData.directLight;
-    #endif
-}
 
 float LTSKKS_GetOutlineWidth(float2 uv, float4 color)
 {
@@ -164,6 +130,10 @@ struct LTSKKSOutlineV2F
     float2 uv : TEXCOORD0;
     float3 normalWS : TEXCOORD1;
     float3 posWS : TEXCOORD2;
+    #if !defined(LTSKKS_PASS_FORWARDADD)
+        float3 directLight : TEXCOORD5;
+        float3 lightDirection : TEXCOORD10;
+    #endif
     float4 uv01 : TEXCOORD6;
     float4 uv23 : TEXCOORD7;
     float3 baseNormalWS : TEXCOORD8;
@@ -194,6 +164,11 @@ LTSKKSOutlineV2F vert(LTSKKSOutlineAppData v)
     o.tangentWS = float4(UnityObjectToWorldDir(v.tangent.xyz), v.tangent.w * unity_WorldTransformParams.w);
     o.posWS = mul(unity_ObjectToWorld, float4(positionOS, 1.0)).xyz;
     o.normalWS = UnityObjectToWorldNormal(outlineOS);
+    #if !defined(LTSKKS_PASS_FORWARDADD)
+        LTSKKSOpenLitLightData lighting = LTSKKS_OpenLitBase(o.posWS, _LightDirectionOverride, LTSKKS_VERTEX_LIGHT(v, o.posWS));
+        o.directLight = lighting.directLight;
+        o.lightDirection = lighting.lightDirection;
+    #endif
     TRANSFER_SHADOW(o);
     UNITY_TRANSFER_FOG(o, o.pos);
     return o;
@@ -228,19 +203,33 @@ float4 frag(LTSKKSOutlineV2F i, fixed facing : VFACE) : SV_Target
     col.rgb = LTSKKS_ToneCorrection(col.rgb, _OutlineTexHSVG);
 
     UNITY_LIGHT_ATTENUATION(attenuation, i, i.posWS);
-    float3 l;
-    float3 lightColor;
-    LTSKKS_OutlinePrepareLighting(i.posWS, attenuation, l, lightColor);
+    #if defined(LTSKKS_PASS_FORWARDADD)
+        float3 l = normalize(UnityWorldSpaceLightDir(i.posWS));
+        float3 lightColor = LTSKKS_OpenLitCorrectAdditionalLight(
+            _LightColor0.rgb * attenuation, _LightMaxLimit, _MonochromeLighting, _AsUnlit);
+    #else
+        float3 l = i.lightDirection;
+        float3 lightColor = i.directLight;
+    #endif
 
     float3 n = normalize(i.normalWS);
     float outlineNdotL = dot(normalize(mul((float3x3)UNITY_MATRIX_V, n).xy), normalize(mul((float3x3)UNITY_MATRIX_V, l).xy)) * 0.5 + 0.5;
     float3 outlineLitColor = (_OutlineLitApplyTex > 0.5) ? col.rgb * _OutlineLitColor.rgb : _OutlineLitColor.rgb;
     float outlineLitFactor = saturate(outlineNdotL * _OutlineLitScale + _OutlineLitOffset) * _OutlineLitColor.a;
-    if(_OutlineLitShadowReceive > 0.5) outlineLitFactor *= attenuation;
+    #if defined(SHADOWS_SCREEN)
+        if(_OutlineLitShadowReceive > 0.5) outlineLitFactor *= attenuation;
+    #endif
 
     col.rgb = lerp(col.rgb * _OutlineColor.rgb, outlineLitColor, outlineLitFactor);
-    col.rgb = lerp(col.rgb, col.rgb * lightColor, saturate(_OutlineEnableLighting));
+    #if defined(LTSKKS_PASS_FORWARDADD)
+        col.rgb *= lightColor * saturate(_OutlineEnableLighting);
+    #else
+        col.rgb = lerp(col.rgb, col.rgb * min(lightColor, _LightMaxLimit), saturate(_OutlineEnableLighting));
+    #endif
     col.a *= _OutlineColor.a;
+    #if defined(LTSKKS_PASS_FORWARDADD)
+        col = LTSKKS_PremultiplyTransparentColor(col);
+    #endif
     UNITY_APPLY_FOG(i.fogCoord, col);
     return col;
 }
