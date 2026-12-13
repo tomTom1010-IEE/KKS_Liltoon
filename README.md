@@ -6,8 +6,11 @@ An unofficial lilToon port for **Koikatsu Sunshine (KKS)**, Unity 2019.4.9f1 Bui
 
 The goal is not to reproduce the entire VRChat runtime inside KKS. Instead, this project preserves lilToon's property names, parameter semantics, and common clothing-material effects wherever the KKS rendering environment allows it, making existing lilToon assets easier to migrate to MaterialEditor.
 
-> Current version: `0.1.1 Prototype`
+> Current version: `1.0.5`
+>
 > This project is still under development. It is not an official lilToon release, and materials may require manual adjustment after migration.
+
+We recommend using GraphicsSettings **v1.5** or later to set **Pixel Light Count** to **4 or higher**, depending on your scene and hardware.
 
 ## Design Goals
 

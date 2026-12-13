@@ -6,8 +6,11 @@
 
 本项目的目标不是把 VRChat 运行环境整体搬进 KKS，而是在 KKS 可用的渲染条件下尽量保留 lilToon 的属性名称、参数语义和普通服装材质效果，让已有 lilToon 资产更容易迁移到 MaterialEditor。
 
-> 当前版本：`0.1.1 Prototype`
+> 当前版本：`1.0.5`
+>
 > 项目仍处于开发阶段，不代表 lilToon 官方，也不保证所有原版材质可以无调整直接迁移。
+
+推荐使用 GraphicsSettings **v1.5** 或更高版本，将 **Pixel Light Count** 设为 **4**，也可根据场景和硬件性能选择更高的值。
 
 ## 设计原则
 
