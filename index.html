@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'none'">
+  <title>lilToon KK vs KKS | Render comparison</title>
+  <meta name="description" content="Compare 384 Unity render pairs across 30 lilToon variants for Koikatu and Koikatsu Sunshine.">
+  <meta property="og:title" content="lilToon KK vs KKS · Render comparison">
+  <meta property="og:description" content="30 shader variants, 384 side-by-side comparisons. KK 0.2.0-test and KKS 1.0.5.">
+  <meta property="og:image" content="https://tomtom1010-iee.github.io/KKS_Liltoon/preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#f6f8f7">
+  <link rel="icon" href="favicon.png">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="data.js"></script>
+  <script defer src="gallery.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1><strong>lilToon KK</strong> <span class="slash">/</span> <span data-en="Render comparison" data-zh="渲染对照">Render comparison</span></h1>
+      <small id="summary"></small>
+    </div>
+    <div class="actions">
+      <a href="lilToon-KK-vs-KKS.png" download data-icon="image-down"><span data-en="Poster" data-zh="下载长图">Poster</span></a>
+      <a href="https://github.com/tomTom1010-IEE/KKS_Liltoon/releases/tag/KK-v0.2.0-test" data-icon="external-link"><span data-en="Release" data-zh="发布页">Release</span></a>
+      <button type="button" id="lang" data-icon="languages"><span id="langtext">中文</span></button>
+    </div>
+  </header>
+  <nav id="filters">
+    <label>Shader<select id="shader"></select></label>
+    <label><span data-en="Test group" data-zh="测试组">Test group</span><select id="group"></select></label>
+    <label><span data-en="Frame" data-zh="画面">Frame</span><select id="frame"></select></label>
+    <label><span data-en="Sort by" data-zh="顺序">Sort by</span><select id="sort"></select></label>
+  </nav>
+  <div class="bar">
+    <h2 id="title"></h2>
+    <div class="controls">
+      <button id="share" type="button" data-icon="link-2"></button>
+      <button id="prev" type="button" data-icon="chevron-left"></button>
+      <output id="at" aria-live="polite"></output>
+      <button id="next" type="button" data-icon="chevron-right"></button>
+    </div>
+  </div>
+  <div id="feedback" role="status" hidden></div>
+  <section id="pair" aria-labelledby="title">
+    <figure><figcaption><b id="version">KK 0.2.0-test</b><small>Unity 5.6.2f1 · Player</small></figcaption><img width="256" height="256" id="kk" alt="KK"></figure>
+    <figure><figcaption><b>KKS 1.0.5</b><small>Unity 2019.4.9f1 · Editor</small></figcaption><img width="256" height="256" id="kks" alt="KKS"></figure>
+  </section>
+  <p id="failed" role="alert" hidden></p>
+  <dl>
+    <div><dt data-en="Mean absolute error" data-zh="平均绝对差值">Mean absolute error</dt><dd id="mae"></dd></div>
+    <div><dt data-en="Root mean square error" data-zh="均方根误差">Root mean square error</dt><dd id="rmse"></dd></div>
+    <div><dt data-en="Peak channel error" data-zh="最大通道差值">Peak channel error</dt><dd id="peak"></dd></div>
+    <div><dt data-en="Pixels with error &gt; 32" data-zh="通道差值 &gt; 32 的像素">Pixels with error &gt; 32</dt><dd id="pct"></dd></div>
+  </dl>
+  <p id="note"></p>
+  <p class="hint" data-en="256 × 256 Unity captures, converted from linear to 8-bit sRGB. Metrics cover the full frame, including the checkerboard. A pixel counts if any channel differs by more than 32 out of 255. Stock game materials are excluded." data-zh="256 × 256 的 Unity 相机读回，经线性转 sRGB 并限幅到 8 位 RGB。统计包含背景，通道值范围为 0 到 255。任一通道差值超过 32 的像素计入末项。原生游戏材质测试不在图集中。"></p>
+  <footer>
+    <span>Windows x64 · D3D11 · Linear · Forward</span>
+    <span id="subset"></span>
+    <a href="https://github.com/tomTom1010-IEE/KKS_Liltoon/releases/download/KK-v0.2.0-test/lilToon_KK_v0.2.0-test-validation.zip" data-icon="download"><span data-en="Offline report" data-zh="离线报告">Offline report</span></a>
+  </footer>
+  <noscript>JavaScript is required to compare frames. / 请启用 JavaScript 查看对照。</noscript>
+</main>
+</body>
+</html>

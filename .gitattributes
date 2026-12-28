@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.woff2 binary
+frames/* linguist-generated
+data.js linguist-generated
+icons/* linguist-vendored
+fonts/* linguist-vendored
