@@ -1,27 +1,23 @@
-# Unity/editor local state
-Library/
-Temp/
-Obj/
-Logs/
-UserSettings/
-.vs/
-.idea/
-
-# Build/export outputs
-Build/
-Dist/
+# Local reference bundle, build outputs and third-party dependencies.
+/Reference/Build/
+/Validated/
+/Results/
+[Bb]in/
+[Oo]bj/
+*.dll
+*.exe
+*.pdb
 *.zip
 *.zipmod
 *.unity3d
+!/Inputs/ltkkpack.unity3d
 
-# OS/editor noise
-.DS_Store
+# Local tools and editor state.
+__pycache__/
+*.py[cod]
+.venv/
+.vs/
+.vscode/
+.idea/
 Thumbs.db
-*.tmp
-*.bak
-*.swp
-
-# Keep Unity assets and metadata tracked:
-# *.meta
-# *.mat
-# *.prefab
+.DS_Store

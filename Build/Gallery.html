@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>lilToon KK | 渲染对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#1d2827;background:#f6f7f7;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1024px;padding:28px 30px;margin:auto}
+header,nav,.bar,footer,figcaption{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer,figcaption{justify-content:space-between}
+header{padding-bottom:20px;border-bottom:2px solid #263330}
+header b{color:#09664d}
+h1,h2{font:600 22px/1.3 system-ui,"Microsoft YaHei",sans-serif;margin:0;overflow-wrap:anywhere}
+h2{font-size:19px;flex:1 1 400px}
+small,.hint,footer{font-size:13px;color:#54625f}
+nav{padding:18px 0;align-items:end;gap:10px}
+label{font-size:12px;font-weight:600;color:#465753;display:block;flex:1 1 134px;min-width:0}
+label:first-child{flex:2 1 270px}
+label:nth-child(3){flex:1.5 1 196px}
+select,button{font:inherit;font-size:14px;height:37px;border:1px solid #c7d0ce;border-radius:4px;color:#20312f;background:white;cursor:pointer}
+select{display:block;width:100%;margin-top:4px;padding:4px}
+button{font-size:18px;width:38px;flex:none}
+button:hover,select:hover{border-color:#0a785e;background:#ecf8f2}
+button:focus-visible,select:focus-visible{outline:2px solid #19836a;outline-offset:3px}
+button:disabled{opacity:.4;cursor:default}
+.bar{padding:12px 0 18px;border-top:1px solid #d9dfdd;gap:8px}
+output,dd{font-variant-numeric:tabular-nums}
+output{min-width:74px;text-align:center}
+section,dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+figure{margin:0}
+figcaption{font-weight:600;padding:0 0 8px;gap:3px}
+figcaption small{font-weight:400}
+img{width:100%;aspect-ratio:1;display:block;image-rendering:pixelated;background:#e2e6e5;height:auto}
+dl{grid-template-columns:repeat(4,minmax(0,1fr));padding:16px 0 14px;border-bottom:1px solid #d9dfdd;gap:10px;margin:0}
+dt{color:#54625f;font-size:13px}dd{margin:4px 0 0;font:600 20px/1.4 ui-monospace,Consolas,monospace}
+#note{margin:16px 0;border-left:3px solid #19836a;padding-left:12px;font-size:14px}
+#note.special{border-color:#b95c0d;color:#843c04}
+footer{border-top:1px solid #ced6d3;margin-top:19px;padding-top:12px}
+@media(max-width:630px){
+ main{padding:16px 12px}header,footer{gap:4px}h1{font-size:19px}h2{font-size:16px;flex-basis:100%}
+ section{gap:8px}figcaption{font-size:13px;display:block}figcaption small{display:block;font-size:11px}
+ dl{grid-template-columns:repeat(2,minmax(0,1fr))}dd{font-size:17px}
+ label:first-child,label:nth-child(3){flex:1 1 100%}label:nth-child(3){order:1}
+}
+</style>
+<main>
+<header><h1><b>lilToon KK</b> / 渲染对照</h1><small id="summary"></small></header>
+<nav aria-label="对照筛选">
+<label>Shader<select id="shader"></select></label>
+<label>测试组<select id="group"></select></label>
+<label>画面<select id="frame"></select></label>
+<label>顺序<select id="sort"><option value="source">测试顺序</option><option value="error">平均差值从高到低</option><option value="peaks">局部差值从高到低</option></select></label>
+</nav>
+<div class="bar"><h2 id="title"></h2><button id="prev" title="上一组" aria-label="上一组">&#8592;</button><output id="at" aria-live="polite"></output><button id="next" title="下一组" aria-label="下一组">&#8594;</button></div>
+<section>
+<figure><figcaption><span id="version">KK</span><small>Unity 5.6.2f1 · Player</small></figcaption><img width="256" height="256" id="kk" alt="KK 渲染"></figure>
+<figure><figcaption>KKS 1.0.5<small>Unity 2019.4.9f1 · Editor</small></figcaption><img width="256" height="256" id="kks" alt="KKS 参考"></figure>
+</section>
+<dl>
+<div><dt>平均绝对差值</dt><dd id="mae"></dd></div>
+<div><dt>均方根误差</dt><dd id="rmse"></dd></div>
+<div><dt>最大通道差值</dt><dd id="peak"></dd></div>
+<div><dt>通道差值 &gt; 32 的像素</dt><dd id="pct"></dd></div>
+</dl>
+<p id="note"></p>
+<p class="hint">数据来自 256 × 256 的相机读回，经线性转 sRGB 并限幅到 8 位 RGB。统计包含背景，单位为 0 到 255 的通道值。原生游戏材质测试不在图集中。</p>
+<footer><span>Windows x64 · D3D11 · Linear · Forward</span><span id="subset"></span></footer>
+</main>
+<script id="payload" type="application/json">__LTKK_DATA__</script>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const {rows,images,version}=JSON.parse(el("payload").textContent);
+const groups={series:"全系列",effects:"着色与皮肤",passes:"多通道与深度",normals:"法线",layers:"图层与反射",mixed:"混合尺寸",queues:"前发模板",light:"光照与雾",probes:"盒投影与双探针"};
+const labels={default:"默认材质",features:"综合效果",noReceive:"不接收投影",receive:"接收投影",detail:"DetailMask 反向 G",inverseGreen:"独立反向 G",face:"面部明暗图",tile:"法线平铺",specularTile:"高光与平铺法线",depth:"遮挡",depthOnly:"仅深度",ag:"法线 AG",rg:"法线 RG",ambient:"环境光同值",ambientLinear:"环境光等效输入",beforeAO:"未加 AO",alphaReplace:"替换 Alpha",alphaMultiply:"乘算 Alpha",sdfLut:"SDF 与 LUT",dissolve:"溶解",fourFour:"4 重复 + 4 钳制",sevenRepeat:"7 重复 + 1 钳制",probe:"场景探针",overrideProbe:"手动覆盖探针"};
+const probeLabels={manual:"指定 Cubemap",empty:"无场景探针",single:"单探针",box:"盒投影",flat:"关闭盒投影",blend:"双探针等权混合",onlyHot:"仅第二个探针",again:"恢复双探针",simple:"Simple 高优先级探针",override:"覆盖两个探针"};
+const descriptions={
+    series:"以相同主贴图和模板初值渲染；综合效果只对该变体具有的属性赋值。",
+    effects:"单项着色与组合效果使用程序生成的输入图案。皮肤和覆盖层使用区域遮罩。",
+    passes:"按测试分别使用遮挡面、深度探针、低模细分球、投影物或折射背景。",
+    normals:"同一输入信号分别编码为 RG 或 AG。缺图时使用引擎内置的中性法线。",
+    layers:"按用例分别激活图层、遮罩、各向异性、SDF、透明或反射效果。",
+    mixed:"包含矩形、非二次幂、不同 mip 和线性或 sRGB 贴图，覆盖换图与清空。",
+    queues:"左侧模拟写入 Ref 2，右侧为对照。q 表示前发队列，eyes 表示眼材质队列。",
+    light:"主光、六盏点光、聚光、环境光与雾分别测试。pixel 后的数值是 Pixel Light Count。",
+    probes:"六面棋盘图与另一张环境图。单探针、盒投影、等权混合、Simple 与手动覆盖分别测试；改变探针后等待两帧。"
+};
+const shader=el("shader"),group=el("group"),frame=el("frame"),sort=el("sort");
+const key=r=>[r.group,r.shader,r.case].join("/");
+function options(node,items,value){
+    node.replaceChildren(...items.map(([v,t])=>new Option(t,v)));
+    node.value=items.some(([v])=>v===value)?value:items[0][0];
+}
+const names=[...new Set(rows.map(r=>r.shader))].sort();
+el("version").textContent="KK "+version;
+el("summary").textContent=names.length+" 个变体 · "+rows.length+" 组对照";
+el("subset").textContent=rows.filter(r=>r.kind==="paired").length+" 组同条件 · "+rows.filter(r=>r.kind!=="paired").length+" 组环境差异";
+options(shader,[["","全部变体"],...names.map(n=>[n,n])],"");
+let subset=[],pos=0;
+function draw(index){
+    pos=(index+subset.length)%subset.length;
+    const r=subset[pos];
+    frame.value=key(r);
+    el("at").textContent=(pos+1)+" / "+subset.length;
+    el("prev").disabled=el("next").disabled=subset.length<2;
+    el("title").textContent=r.shader+" / "+r.case;
+    for(const tag of ["kk","kks"])el(tag).src="data:image/png;base64,"+images[r[tag]];
+    for(const tag of ["mae","rmse"])el(tag).textContent=r[tag].toFixed(4);
+    el("peak").textContent=r.peak;
+    el("pct").textContent=r.over32pct.toFixed(3)+"%";
+    let note=descriptions[r.group];
+    if(r.kind==="fog")note="已知差异：KKS 发布包没有保留对应雾变体，KK 版保留场景雾。该组不计入同条件误差。";
+    else if(r.kind==="ambient")note="已知差异：两个版本的 RenderSettings.ambientLight 对同一数值的颜色空间处理不同。等效输入见 ambientLinear。";
+    else if(r.case==="ambientLinear")note="两边传入等效线性环境光；该组计入同条件误差。";
+    else if(r.shader.endsWith("LiquidOverlay")&&r.case==="default")note="液体参数未激活时不应覆盖背景。";
+    else if(r.case.startsWith("aniso"))note="局部高光边界差异较明显，尤其是硬阈值模式。NoMask 表示未绑定各向异性强度图。";
+    else if(r.case==="probeBox")note="简单环境图切换后立即读回，两端都没有可见差值。偏心探针的结果见“盒投影与双探针”组。";
+    else if(r.group==="passes"&&r.shader.endsWith("LiquidOverlay"))note="默认队列 3050 未接收屏幕空间主光投影；queue2480 是临时降低队列的对照。";
+    el("note").textContent=note;
+    el("note").className=r.kind==="paired"?"":"special";
+    try{history.replaceState(null,"","#"+key(r));}catch(e){}
+}
+function fill(target){
+    const allowed=rows.filter(r=>!shader.value||r.shader===shader.value);
+    options(group,[["","全部测试"],...Object.entries(groups).filter(([g])=>allowed.some(r=>r.group===g))],group.value);
+    subset=allowed.filter(r=>!group.value||group.value===r.group);
+    if(sort.value==="error")subset.sort((a,b)=>b.mae-a.mae);
+    if(sort.value==="peaks")subset.sort((a,b)=>b.over32pct-a.over32pct||b.peak-a.peak);
+    options(frame,subset.map(r=>[key(r),((r.group==="probes"?probeLabels:labels)[r.case]||r.case)+" · "+r.shader]),target);
+    draw(frame.selectedIndex);
+}
+for(const node of [shader,group,sort])node.onchange=()=>fill("");
+frame.onchange=()=>draw(frame.selectedIndex);
+el("next").onclick=()=>draw(pos+1);
+el("prev").onclick=()=>draw(pos-1);
+document.addEventListener("keydown",e=>{
+    if(e.target.tagName==="SELECT"||e.ctrlKey||e.altKey||e.metaKey)return;
+    if(e.key==="ArrowLeft"||e.key==="ArrowRight")draw(pos+(e.key==="ArrowLeft"?-1:1));
+});
+fill(location.hash.slice(1)||"series/lilToon/features");
+</script>
+</html>
