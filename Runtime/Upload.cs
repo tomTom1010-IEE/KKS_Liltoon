@@ -95,9 +95,18 @@ namespace LilToon.KK
         {
             var src=plan.Slices[layer];
             if(!src.Packed && !src.Convert && CanCopy(src.Input[0],plan.Format)){
-                if(src.BaseLevel[0]==0)Graphics.CopyTexture(src.Input[0],0,target,layer);
-                else for(int mip=0;mip<plan.Format.Levels;mip++)
-                    Graphics.CopyTexture(src.Input[0],0,mip+src.BaseLevel[0],target,layer,mip);
+                // ME's import Blit can leave the source bound. Unity 5.6 finishes
+                // automatic mips on a target change, not on CopyTexture.
+                var rt=src.Input[0] as RenderTexture;
+                bool unbind=rt && rt.useMipMap && rt.autoGenerateMips && RenderTexture.active==rt;
+                try{
+                    if(unbind)RenderTexture.active=null;
+                    if(src.BaseLevel[0]==0)Graphics.CopyTexture(src.Input[0],0,target,layer);
+                    else for(int mip=0;mip<plan.Format.Levels;mip++)
+                        Graphics.CopyTexture(src.Input[0],0,mip+src.BaseLevel[0],target,layer,mip);
+                }finally{
+                    if(unbind)RenderTexture.active=rt;
+                }
                 return;
             }
             // Sample the original levels, never rebuild imported mip chains.

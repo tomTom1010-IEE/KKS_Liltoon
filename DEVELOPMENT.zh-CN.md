@@ -7,6 +7,7 @@
 - Build/stage.py 从 KKS 1.0.5 源码、发布清单和材质提取默认值，补 5.6 BRP 宏、Tessellation 接口、法线与 HDR 储存适配。KK 前发队列 2850，普通头发 2475。
 - Build/Editor/Port.cs 依据 Runtime/Layout.cs 的索引、通道和寻址声明生成着色器。材质、预制和包均在隔离项目中通过 UnityEditor API 创建。Generated/Port 是最后一次构建的完整 Shader 源码快照；不直接修改这个副本。
 - Runtime/Plan.cs、PageCache.cs、Upload.cs：按需选页、合并标量槽、GPU 上传、去重和回收。直接读图与私有页共存。用户公开纹理槽和 ST 保持独立，无需手工改图。仅对已有 mip 尝试降级。显存统计只包括派生页；临时 RT、原贴图和驱动分配不在预算内。
+- ME 4.0.3 的导入 Blit 可能把新图留作当前渲染目标。Unity 5.6 此时还未生成自动 mip，直接 CopyTexture 会把错误的低分辨率层固化进缓存。Upload 仅在源是当前自动 mip 目标时临时解绑，复制后恢复。回归用例 plugin / events 在同一帧导入并替换，再和直采比较；encoding 逐层检查 Main / Skin 原尺寸和跳过两级的缓存。
 - Runtime/DirectSamplers.cs 和 Shaders/LTKKSampling.cginc 负责 Unity 5.6 的实际采样器、显式梯度与 LOD。主布局标识 56201，皮肤 56202。Lite 与 LiquidOverlay 不要求缓存页，但仍使用插件绑定的采样器。液体预设只补空槽。
 - Plugin/KK_LilToon.cs：BepInEx 5 入口，场景扫描与可选 Harmony 事件。外部脚本在原对象内更新像素可在主线程调用 LilToon.KK.Plugin.Invalidate(texture)，或用 SetLive(texture,true) 登记持续变化的纹理，结束时改回 false。SetEncoding 只给确知输入编码的 Texture2D 使用。Notify(gameObject) 可加速发现。Stats 用于诊断。
 - Build/presets.py 在打包时从材质模板提取切换用数字，解决 ME 继承旧 Blend、深度、裁剪等状态。不会重置贴图或颜色。小数使用无小数点指数写法，兼容逗号小数环境。Generated/manifest.xml 是最终清单，不是中间产物。

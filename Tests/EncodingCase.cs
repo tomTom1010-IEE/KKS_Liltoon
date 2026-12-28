@@ -6,9 +6,48 @@ using LilToon.KK;
 
 public sealed partial class Series
 {
+    void FreshMips(Layout layout,int skip)
+    {
+        const string slot="_Emission2ndMap";
+        var m=MaterialFor(layout==skin?Skin:"lilToon");
+        F(m,"_UseEmission2nd",1);
+        int index=0;
+        while(index<layout.Count && layout[index].Name!=slot)index++;
+        Assert(index<layout.Count,layout.Name+" missing "+slot);
+        string label=layout.Name+" fresh ME base "+skip;
+        using(var me=new Me(output))
+        using(var pages=new PageCache(new Limits{MaxCachedEdge=64>>skip,Milliseconds=100})){
+            Assert(pages.Track(m,layout),label);
+            for(int n=0;n<2;n++){
+                var tex=me.Import(ImageFixture(60+(layout==skin?4:0)+skip+n));
+                Assert(RenderTexture.active==tex && tex.useMipMap && tex.autoGenerateMips,label+" import");
+                bool write=GL.sRGBWrite;
+                T(m,slot,tex);
+                pages.Changed(m);
+                for(int i=0;i<16;i++){
+                    pages.Tick();
+                    if(pages.Ready(m))break;
+                }
+                Expect(pages.Ready(m) && RenderTexture.active==tex && GL.sRGBWrite==write,label+" state "+n);
+                // Only now finish the original Blit for the reference readback.
+                RenderTexture.active=null;
+                for(int level=0;level<=6-skip;level++){
+                    var source=PageValues(tex,0,level+skip);
+                    float diff=VerifyPage(m,layout,index,tex,level,source);
+                    Expect(diff==0,label+" edit "+n+" mip "+level+" error="+diff);
+                }
+            }
+            Expect(pages.Stats.Reused>0 && pages.Stats.Uploaded==2,label+" one upload per edit");
+        }
+        Drop(m);
+    }
     IEnumerator EncodingCase()
     {
         matrixRead=new Texture2D(64,64,TextureFormat.RGBA32,false,true);
+        foreach(var layout in new[]{standard,skin}){
+            FreshMips(layout,0);
+            FreshMips(layout,2);
+        }
         foreach(bool write in new[]{false,true}){
             // The importer's Graphics.Blit runs before discovery. Verify both
             // host states and compare with the very same actual ME input.

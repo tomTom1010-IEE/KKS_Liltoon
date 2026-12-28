@@ -46,7 +46,6 @@ public sealed partial class Series
             var runtime=(PageCache)cacheField.GetValue(component);
             if(runtime==null)throw new Exception("Cache not started");
             var t1=me.Import(ImageFixture(1));
-            var t2=me.Import(ImageFixture(4));
             var m0=MaterialFor("lilToon");m0.name=name;
             Expect(me.Set(go,name,"_MainTex",main),"set main");
             Expect(me.Scalar(go,name,"AsUnlit",1),"set unlit");
@@ -67,10 +66,25 @@ public sealed partial class Series
             for(int j=0;j<8;j++)yield return null;
             var b=Record("lilToon","tiled",a,true);
             Expect(Status(plugin).Uploaded==first && m.GetTextureScale("_Emission2ndMap")==new Vector2(25,30),"ST without re-upload");
+            // Import and replace in one update, as in Studio's ME file picker.
+            // A preloaded texture already has a completed mip chain.
+            var t2=me.Import(ImageFixture(4));
+            Expect(RenderTexture.active==t2 && t2.useMipMap && t2.autoGenerateMips,"fresh ME import still bound");
             Expect(me.Set(go,name,"_Emission2ndMap",t2),"replace source");
             for(int j=0;j<120 && (Status(plugin).Uploaded==first || !runtime.Ready(m));j++)yield return null;
             Expect(m.GetTexture("_Emission2ndMap")==t2 && Status(plugin).Uploaded>first && runtime.Ready(m),"swap propagated");
             var replaced=Record("lilToon","replaced",b,true);
+            // Compare the first cached render against direct sampling, before
+            // the plugin has a chance to replan on the next LateUpdate.
+            var direct=new Material(m);
+            T(direct,"_EmissionMap",t2);
+            direct.SetTextureScale("_EmissionMap",m.GetTextureScale("_Emission2ndMap"));
+            direct.SetTextureOffset("_EmissionMap",m.GetTextureOffset("_Emission2ndMap"));
+            F(direct,"_UseEmission2nd",0);F(direct,"_UseEmission",1);
+            ball.sharedMaterial=direct;
+            float diff=Distance(replaced,ReadFrame());
+            ball.sharedMaterial=m;Destroy(direct);
+            Expect(diff<.0002f,"fresh replacement direct vs page "+diff);
 
             string copy=me.Copy(go,name);
             Expect(!string.IsNullOrEmpty(copy) && ball.sharedMaterials.Length==2,"ME copy");
