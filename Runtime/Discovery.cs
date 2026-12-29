@@ -24,7 +24,18 @@ namespace LilToon.KK
         readonly List<Cursor> stack=new List<Cursor>();
         readonly HashSet<GameObject> signals=new HashSet<GameObject>();
         readonly Queue<GameObject> requests=new Queue<GameObject>();
-        readonly List<Cursor> urgent=new List<Cursor>();
+        // Keep only the renderer while it is hidden, not its material or pages.
+        // Unity 5.6 allocates an array for sharedMaterials, so read it on edges,
+        // not on every frame. Renderer.enabled can change without OnEnable.
+        struct Watch
+        {
+            public bool Active;
+            public Material First;
+        }
+        readonly Dictionary<Renderer,Watch> watched=new Dictionary<Renderer,Watch>();
+        readonly List<Renderer> changes=new List<Renderer>();
+        readonly HashSet<Renderer> pending=new HashSet<Renderer>();
+        readonly Queue<Renderer> refresh=new Queue<Renderer>();
         readonly Dictionary<Shader,Layout> matches=new Dictionary<Shader,Layout>();
         static readonly int LiquidId=Shader.PropertyToID(Layout.LiquidMarker);
         readonly GameObject persistent;
@@ -41,6 +52,10 @@ namespace LilToon.KK
         public void Notify(GameObject owner)
         {
             if(owner && signals.Add(owner))requests.Enqueue(owner);
+        }
+        public void NotifyRenderer(Renderer renderer)
+        {
+            if(renderer && pending.Add(renderer))refresh.Enqueue(renderer);
         }
         public void Rescan(){resume=fastUntil=0;firstPass=true;}
         Layout Resolve(Material m)
@@ -68,23 +83,54 @@ namespace LilToon.KK
             }
             return layout;
         }
-        void Visit(GameObject obj,bool notified)
+        static bool Visible(Renderer r){return r.enabled && r.gameObject.activeInHierarchy;}
+        void Visibility()
+        {
+            foreach(var pair in watched){
+                var r=pair.Key;
+                if(!r){changes.Add(r);continue;}
+                if(!Visible(r)){if(pair.Value.Active)changes.Add(r);continue;}
+                // The primary material can also be replaced outside ME.
+                if(!pair.Value.Active || !ReferenceEquals(r.sharedMaterial,pair.Value.First))NotifyRenderer(r);
+            }
+            foreach(var r in changes){
+                if(!r)watched.Remove(r);
+                else watched[r]=new Watch();
+            }
+            changes.Clear();
+        }
+        void Inspect(Renderer renderer,bool notified)
+        {
+            if(notified && !renderer.gameObject.scene.IsValid())return;
+            bool active=Visible(renderer);
+            if(!active && !notified)return;
+            Watch previous;
+            bool waking=notified && watched.TryGetValue(renderer,out previous) && !previous.Active;
+            bool relevant=false;
+            var shared=renderer.sharedMaterials;
+            for(int i=0;i<shared.Length;i++){
+                var m=shared[i];
+                if(!m)continue;
+                if(!active){
+                    // ME may finish applying an outfit before enabling it.
+                    if(m.HasProperty(Layout.Marker) || m.HasProperty(LiquidId)){relevant=true;break;}
+                    continue;
+                }
+                var layout=Resolve(m);
+                if(layout==null || !cache.Track(m,layout))continue;
+                relevant=true;
+                seen[m]=epoch;
+                if(notified)cache.Refresh(m,waking);
+            }
+            if(relevant)watched[renderer]=new Watch{Active=active,First=active?shared[0]:null};
+            else watched.Remove(renderer);
+        }
+        void Visit(GameObject obj)
         {
             if(!obj || !obj.activeInHierarchy)return;
             renderers.Clear();obj.GetComponents<Renderer>(renderers);
-            foreach(var renderer in renderers){
-                if(!renderer || !renderer.enabled)continue;
-                var shared=renderer.sharedMaterials;
-                for(int i=0;i<shared.Length;i++){
-                    var m=shared[i];
-                    if(!m)continue;
-                    var layout=Resolve(m);
-                    if(layout==null)continue;
-                    if(!cache.Track(m,layout))continue;
-                    seen[m]=epoch;
-                    if(notified)cache.Changed(m);
-                }
-            }
+            foreach(var r in renderers)if(r)Inspect(r,false);
+            renderers.Clear();
         }
         void StartPass()
         {
@@ -118,44 +164,53 @@ namespace LilToon.KK
             Passes++;scanning=false;resume=now+(now<fastUntil?0.1f:1f);
             roots.Clear();matches.Clear();firstPass=false;
         }
-        bool StepTree(List<Cursor> path,bool notify)
+        bool StepTree()
         {
-            int last=path.Count-1;
+            int last=stack.Count-1;
             if(last<0)return false;
-            var at=path[last];var t=at.Node;
+            var at=stack[last];var t=at.Node;
             if(t && t.gameObject.activeInHierarchy){
                 if(at.Next<0){
-                    Visit(t.gameObject,notify);
+                    Visit(t.gameObject);
                     at.Next=0;
                 }
                 if(at.Next<t.childCount){
                     var child=t.GetChild(at.Next++);
-                    path[last]=at;
-                    path.Add(new Cursor(child));
+                    stack[last]=at;
+                    stack.Add(new Cursor(child));
                     return true;
                 }
             }
-            path.RemoveAt(last);
+            stack.RemoveAt(last);
             return true;
         }
         public void Step(float now,int nodes=128,double milliseconds=0.40)
         {
             long start=System.Diagnostics.Stopwatch.GetTimestamp();
             if(!scanning && (firstPass || now>=resume))StartPass();
+            Visibility();
             for(int i=0;i<nodes;i++){
                 if(i!=0 && (System.Diagnostics.Stopwatch.GetTimestamp()-start)*1000.0/
                         System.Diagnostics.Stopwatch.Frequency>=milliseconds)break;
                 // Leave the regular sweep some progress under sustained ME events.
                 if(!scanning || (i&3)!=3){
-                    if(StepTree(urgent,true))continue;
+                    if(refresh.Count>0){
+                        var r=refresh.Dequeue();pending.Remove(r);
+                        if(r)Inspect(r,true);
+                        continue;
+                    }
                     if(requests.Count>0){
                         var go=requests.Dequeue();signals.Remove(go);
-                        if(go)urgent.Add(new Cursor(go.transform));
+                        if(go){
+                            go.GetComponentsInChildren<Renderer>(true,renderers);
+                            foreach(var r in renderers)NotifyRenderer(r);
+                            renderers.Clear();
+                        }
                         continue;
                     }
                 }
                 if(!scanning)break;
-                if(StepTree(stack,false))continue;
+                if(StepTree())continue;
                 if(root<roots.Count){
                     var go=roots[root++];if(go)stack.Add(new Cursor(go.transform));
                     continue;
@@ -170,7 +225,8 @@ namespace LilToon.KK
         {
             foreach(var pair in seen)cache.Forget(pair.Key);
             seen.Clear();signals.Clear();requests.Clear();matches.Clear();
-            stack.Clear();roots.Clear();renderers.Clear();urgent.Clear();
+            stack.Clear();roots.Clear();renderers.Clear();
+            watched.Clear();changes.Clear();pending.Clear();refresh.Clear();
         }
     }
 }

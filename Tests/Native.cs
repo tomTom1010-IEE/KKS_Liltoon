@@ -105,10 +105,10 @@ public sealed partial class Series
             var plugin=Assembly.LoadFrom(Path.Combine(Environment.GetEnvironmentVariable("LTKK_RUNTIME"),"KK_LilToon.dll"))
                 .GetType("LilToon.KK.Plugin",true);
             var host=new GameObject("function test");
-            var component=StartHost(host,plugin,false);
+            var component=StartHost(host,plugin,false,true);
             var runtime=(PageCache)plugin.GetField("cache",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(component);
             for(int i=0;i<3;i++)yield return null;
-            Expect(!runtime.Ready(original),"inactive renderer untouched");
+            Expect(Count(plugin,"Hooks")==0 && !runtime.Ready(original),"polling only, inactive renderer untouched");
             actor.SetActive(true);
             Expect(me.Switch(actor,label,Skin),"switch native face");
             Material m=renderer.sharedMaterial;

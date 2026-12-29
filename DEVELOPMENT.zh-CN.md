@@ -10,6 +10,9 @@
 - ME 4.0.3 的导入 Blit 可能把新图留作当前渲染目标。Unity 5.6 此时还未生成自动 mip，直接 CopyTexture 会把错误的低分辨率层固化进缓存。Upload 仅在源是当前自动 mip 目标时临时解绑，复制后恢复。回归用例 plugin / events 在同一帧导入并替换，再和直采比较；encoding 逐层检查 Main / Skin 原尺寸和跳过两级的缓存。
 - Runtime/DirectSamplers.cs 和 Shaders/LTKKSampling.cginc 负责 Unity 5.6 的实际采样器、显式梯度与 LOD。主布局标识 56201，皮肤 56202。Lite 与 LiquidOverlay 不要求缓存页，但仍使用插件绑定的采样器。液体预设只补空槽。
 - Plugin/KK_LilToon.cs：BepInEx 5 入口，场景扫描与可选 Harmony 事件。外部脚本在原对象内更新像素可在主线程调用 LilToon.KK.Plugin.Invalidate(texture)，或用 SetLive(texture,true) 登记持续变化的纹理，结束时改回 false。SetEncoding 只给确知输入编码的 Texture2D 使用。Notify(gameObject) 可加速发现。Stats 用于诊断。
+- Hotfix 2：默认在 ME 4.0.3 的 GetMaterials / SetMaterials 返回时仅登记渲染器，LateUpdate 合并读取最终 sharedMaterials。旧 MaterialEditorEvents 开关优先，两项均关则不装 ME 补丁。Discovery 每帧检查已知渲染器的 enabled、activeInHierarchy 和首个 sharedMaterial，不遍历全材质数组。没有通知的非首槽变更仍依赖增量扫描。隐藏期间不锁定私有页，两个完整扫描周期未出现仍回收。
+- 已通知的新实例或重新启用的材质不等静默帧。优先队列每帧最多新建两页以同时恢复颜色和蒙版，常规队列仍为一页；两者共享原有上传、时间、驻留与规划预算，体积超过单帧预算的独立切片仍允许单独提交。encoding 中的 VisibilityCase 验证首帧和回收，plugin / events 比较复制后同帧改图的实际渲染，native 验证无补丁回退。
+- 首次规划的优先材质若总上传量超出单帧字节预算，默认尝试用源贴图现有的 mip 组建最长边 256 的过渡页。仅在 LowerMipsOnPressure 开启、无可复用的目标页、路由一致且临时开销与目标页均在预算内时使用。完整页逐页就绪后替换，替换期间 Ready 仍为 false。没有 mip 的贴图不做缩放。VisibilityCase 验证过渡和完整页的像素、途中换图、共享、无额外空间和无 mip 回退。
 - Build/presets.py 在打包时从材质模板提取切换用数字，解决 ME 继承旧 Blend、深度、裁剪等状态。不会重置贴图或颜色。小数使用无小数点指数写法，兼容逗号小数环境。Generated/manifest.xml 是最终清单，不是中间产物。
 - Build/audit.py 审计 5.6 AssetBundle、DXBC 和变体关键字；package.py 生成嵌套压缩包并做 CRC 和载荷一致性检查；verify.py 与 report.py 复核最终包、参考图和启动记录。Build/Gallery.html 只是模板，请打开成品 Comparison.html。
 - Tests 是跨两个版本的运行用例。Build/ChainCheck.cs 属于独立空白 Player，不链接任何待测 DLL。所有机器专用日志、宿主依赖和原生材质图像只留在测试工作目录。

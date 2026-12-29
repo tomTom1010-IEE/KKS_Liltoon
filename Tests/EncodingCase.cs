@@ -44,6 +44,7 @@ public sealed partial class Series
     IEnumerator EncodingCase()
     {
         matrixRead=new Texture2D(64,64,TextureFormat.RGBA32,false,true);
+        VisibilityCase();
         foreach(var layout in new[]{standard,skin}){
             FreshMips(layout,0);
             FreshMips(layout,2);

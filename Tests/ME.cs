@@ -196,7 +196,7 @@ public sealed partial class Series
     static void Assert(bool b,string s){if(!b)throw new Exception(s);}
     static Counters Status(Type plugin){return (Counters)plugin.GetProperty("Stats").GetValue(null,null);}
     static int Count(Type plugin,string key){return (int)plugin.GetProperty(key).GetValue(null,null);}
-    Behaviour StartHost(GameObject host,Type plugin,bool events){
+    Behaviour StartHost(GameObject host,Type plugin,bool events,bool pollOnly=false){
         // BepInEx uses "." for ConfigPath in the editor. Keep a separate
         // ConfigFile per test and change the live entry before LateUpdate.
         string old=Environment.CurrentDirectory;
@@ -209,8 +209,10 @@ public sealed partial class Series
             var component=(Behaviour)host.AddComponent(plugin);
             var config=plugin.GetField("events",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(component);
             var setting=config.GetType().GetProperty("Value");
-            Assert(!(bool)setting.GetValue(config,null),"Expensive integration enabled by default");
+            var fast=plugin.GetField("fast",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(component);
+            Assert(!(bool)setting.GetValue(config,null) && (bool)setting.GetValue(fast,null),"Unexpected ME integration defaults");
             if(events)setting.SetValue(config,true,null);
+            if(pollOnly)setting.SetValue(fast,false,null);
             return component;
         }finally{Environment.CurrentDirectory=old;}
     }

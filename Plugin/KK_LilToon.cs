@@ -17,7 +17,7 @@ namespace LilToon.KK
         PageCache cache;
         Discovery discovery;
         Harmony hooks;
-        ConfigEntry<bool> events;
+        ConfigEntry<bool> events,fast;
         int resident,upload,count,edge,settle;
         float frame;
         bool started,probed,compact,lower;
@@ -43,7 +43,8 @@ namespace LilToon.KK
             compact=Config.Bind("Budget","CompactUnknown8",false,"Decode unidentified LDR Texture2D inputs into linear RGBA8 rather than half. Reduces memory but quantizes dark values. ME RTs are unaffected.").Value;
             edge=Config.Bind("Budget","MaxCachedEdge",0,"Optional cache resolution limit in pixels. 0 preserves all levels. Uses existing lower mips only; no effect on no-mip sources or direct slots.").Value;
             lower=Config.Bind("Budget","LowerMipsOnPressure",true,"Try existing lower mips on page or memory pressure. Other large cached materials can also step down. Retry compatible upgrades when space is freed. Never resize a source.").Value;
-            events=Config.Bind("Integration","MaterialEditorEvents",false,"Optional Harmony hooks for faster discovery. Startup can be expensive. The default uses bounded scanning without patches. Restart to apply.");
+            events=Config.Bind("Integration","MaterialEditorEvents",false,"Use the legacy four ME hooks instead of renderer notifications. Restart to apply.");
+            fast=Config.Bind("Integration","FastMaterialRefresh",true,"Watch ME renderer assignments and instances. Turn off both integration options for polling only. Restart to apply.");
             started=true;
             if(isActiveAndEnabled)StartCache();
         }
@@ -74,6 +75,12 @@ namespace LilToon.KK
         {
             if(current && current.discovery!=null){current.discovery.Notify(__0);Notifications++;}
         }
+        static void RendererEvent(Renderer __1)
+        {
+            // GetMaterials can instance a clone. Wait until ME has finished
+            // editing the renderer before inspecting its final sharedMaterials.
+            if(current && current.discovery!=null){current.discovery.NotifyRenderer(__1);Notifications++;}
+        }
         void Events()
         {
             probed=true;
@@ -85,15 +92,20 @@ namespace LilToon.KK
                     api=assembly.GetType("MaterialEditorAPI.MaterialAPI",false);
             if(api==null){LastError="ME API unavailable";return;}
             hooks=new Harmony(Id);
-            var method=typeof(Plugin).GetMethod("MaterialEvent",BindingFlags.Static|BindingFlags.NonPublic);
-            foreach(string name in new[]{"SetTexture","SetShader","SetMaterials","CopyMaterial"}){
+            bool legacy=events.Value;
+            var method=typeof(Plugin).GetMethod(legacy?"MaterialEvent":"RendererEvent",BindingFlags.Static|BindingFlags.NonPublic);
+            var names=legacy?new[]{"SetTexture","SetShader","SetMaterials","CopyMaterial"}:new[]{"GetMaterials","SetMaterials"};
+            foreach(string name in names){
                 try{
                     var m=api.GetMethod(name,BindingFlags.Public|BindingFlags.Static);
-                    if(m!=null && m.GetParameters().Length>0 && m.GetParameters()[0].ParameterType==typeof(GameObject)){
+                    var args=m==null?null:m.GetParameters();
+                    if(args!=null && args.Length>0 && args[0].ParameterType==typeof(GameObject) &&
+                       (legacy || (args.Length>1 && args[1].ParameterType==typeof(Renderer)))){
                         hooks.Patch(m,postfix:new HarmonyMethod(method));Hooks++;
                     }
                 }catch(Exception e){LastError=e.ToString();Logger.LogWarning(name+" event unavailable; polling remains active: "+e.Message);}
             }
+            Logger.LogInfo("Hotfix 2: ME "+(legacy?"legacy":"renderer")+" hooks "+Hooks+"/"+names.Length+"; visibility tracking active.");
         }
         public static void Invalidate(Texture t){if(current && current.cache!=null)current.cache.Invalidate(t);}
         public static void SetEncoding(Texture2D t,InputEncoding encoding){if(current && current.cache!=null)current.cache.SetEncoding(t,encoding);}
@@ -103,7 +115,7 @@ namespace LilToon.KK
         void LateUpdate()
         {
             if(cache==null)return;
-            if(!probed && events.Value)try{Events();}catch(Exception e){LastError=e.ToString();Logger.LogWarning("No ME events; polling remains active: "+e.Message);}
+            if(!probed && (fast.Value || events.Value))try{Events();}catch(Exception e){LastError=e.ToString();Logger.LogWarning("No ME events; polling remains active: "+e.Message);}
             discovery.Step(Time.unscaledTime);
             cache.Tick();
         }

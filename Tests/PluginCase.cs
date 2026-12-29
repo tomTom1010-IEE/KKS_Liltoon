@@ -41,7 +41,7 @@ public sealed partial class Series
             bool events=mode=="events";
             var component=StartHost(host,plugin,events);
             yield return null;yield return null;
-            Expect(component && component.enabled && Count(plugin,"Hooks")== (events?4:0),"ME polling/hooks "+Count(plugin,"Hooks"));
+            Expect(component && component.enabled && Count(plugin,"Hooks")== (events?4:2),"ME hooks "+Count(plugin,"Hooks"));
             var cacheField=plugin.GetField("cache",BindingFlags.NonPublic|BindingFlags.Instance);
             var runtime=(PageCache)cacheField.GetValue(component);
             if(runtime==null)throw new Exception("Cache not started");
@@ -109,6 +109,20 @@ public sealed partial class Series
             Expect(Distance(copyImage,b)<.0001f && Distance(origImage,replaced)<.0001f,"independent rendered copy and original");
             if(prior!=clone)Destroy(prior);
 
+            // No yield between CopyMaterial and SetTexture: ME may reinstance
+            // the new slot twice. Check the first rendered frame, not just Ready.
+            string next=me.Copy(go,name);
+            var temporary=ball.sharedMaterials[1];
+            Assert(me.Set(go,next,"_Emission2ndMap",t1),"same-frame clone assignment");
+            var edited=ball.sharedMaterials[1];m=ball.sharedMaterials[0];
+            yield return null;
+            ball.sharedMaterials=new[]{edited};
+            Expect(runtime.Ready(edited) && Distance(b,ReadFrame())<.0001f,"first frame uses edited clone, not inherited page or fallback");
+            ball.sharedMaterials=new[]{m};
+            Expect(m.GetTexture("_Emission2ndMap")==t2 && Distance(replaced,ReadFrame())<.0001f,"same-frame edit leaves original intact");
+            if(temporary!=edited)Destroy(temporary);
+            Destroy(edited);
+
             bool swapped=false;
             foreach(string to in new[]{Skin,"lilToonTransparent",Liquid,Skin,"lilToon"}){
                 Expect(me.Switch(go,name,to),"ME SetShader "+to);
@@ -131,7 +145,7 @@ public sealed partial class Series
                 if(to==Skin && swapped)Expect(m.GetTexture("_Texture2")==t1,"ME liquid preserved");
             }
             var stat=Status(plugin);
-            Expect(events?Count(plugin,"Notifications")>=8:Count(plugin,"Notifications")==0,"ME notifications "+Count(plugin,"Notifications"));
+            Expect(Count(plugin,"Notifications")>=8,"ME notifications "+Count(plugin,"Notifications"));
             Expect(stat.Failed==0 && stat.Blocked==0 && stat.Unsupported==0,"plugin stats");
             Log("ME pages="+stat.Allocated+" uploads="+stat.Uploaded+" reuse="+stat.Reused+" shared="+stat.Shared);
             component.enabled=false;

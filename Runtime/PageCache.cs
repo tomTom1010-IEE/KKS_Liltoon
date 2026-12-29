@@ -17,6 +17,7 @@ namespace LilToon.KK
         public long BytesPerFrame = 20L<<20;
         public int UploadsPerFrame = 4;
         public int AllocationsPerFrame = 1;
+        public int RefreshAllocationsPerFrame = 2;
         public int PlansPerFrame = 4;
         public int SettleFrames;
         public int PreferredDepth = 4;
@@ -30,7 +31,7 @@ namespace LilToon.KK
         internal Limits Snapshot()
         {
             if(ResidentBytes<65536 || BytesPerFrame<=0 || UploadsPerFrame<1 ||
-               AllocationsPerFrame<1 || PlansPerFrame<1 || SettleFrames<0 || SettleFrames>8 || PreferredDepth<1 || Milliseconds<=0 || MaxCachedEdge<0 ||
+               AllocationsPerFrame<1 || RefreshAllocationsPerFrame<1 || PlansPerFrame<1 || SettleFrames<0 || SettleFrames>8 || PreferredDepth<1 || Milliseconds<=0 || MaxCachedEdge<0 ||
                double.IsNaN(Milliseconds) || double.IsInfinity(Milliseconds))throw new ArgumentException("Invalid cache limits");
             return (Limits)MemberwiseClone();
         }
@@ -61,7 +62,7 @@ namespace LilToon.KK
             public readonly Page[] Pages=new Page[Layout.MaxPages];
             public readonly Vector4[] Published;
             public Plan Plan;
-            public bool Check, Replan, Publish, Repair;
+            public bool Check, Replan, Publish, Repair, Refresh, Waking;
             public int LastChecked, LastValidation, SettleStart, SettleUntil;
             public int Reduction, LastChoice, Downshift;
             public long ChoiceSize;
@@ -94,8 +95,10 @@ namespace LilToon.KK
 
         readonly Dictionary<Material,Binding> materials=new Dictionary<Material,Binding>();
         readonly List<Binding> list=new List<Binding>();
+        readonly Queue<Binding> priority=new Queue<Binding>();
         readonly List<Page> pages=new List<Page>();
         readonly LinkedList<Page> queue=new LinkedList<Page>();
+        readonly LinkedList<Page> visible=new LinkedList<Page>();
         readonly SourceHints hints=new SourceHints();
         readonly Limits limits;
         readonly Upload gpu;
@@ -107,7 +110,7 @@ namespace LilToon.KK
         long retired;
         public Counters Stats {
             get {
-                var s=stats;s.Materials=list.Count;s.Pages=pages.Count;s.Waiting=queue.Count;
+                var s=stats;s.Materials=list.Count;s.Pages=pages.Count;s.Waiting=queue.Count+visible.Count;
                 return s;
             }
         }
@@ -181,6 +184,18 @@ namespace LilToon.KK
             Binding b;
             if(m && materials.TryGetValue(m,out b))b.Check=true;
         }
+        // Coalesce ME reads in one frame. Only a new or newly visible material
+        // may skip settling; normal slot additions still use SettleFrames.
+        internal void Refresh(Material m,bool waking)
+        {
+            Binding b;
+            if(!materials.TryGetValue(m,out b))return;
+            b.Waking|=waking;
+            if(!b.Refresh){
+                b.Refresh=b.Check=true;
+                priority.Enqueue(b);
+            }
+        }
         public bool Track(Material m,Layout layout)
         {
             if(disposed)throw new ObjectDisposedException("PageCache");
@@ -217,6 +232,7 @@ namespace LilToon.KK
         {
             Binding b;
             if(ReferenceEquals(m,null)||!materials.TryGetValue(m,out b))return;
+            b.Refresh=false;
             Clear(b);
             CancelUpgrade(b);
             if(b.Plan!=null)stats.Unsupported-=b.Plan.Unsupported;
@@ -228,7 +244,7 @@ namespace LilToon.KK
         {
             p.Users.Remove(owner);
             if(p.Users.Count!=0)return;
-            if(p.Node.List!=null)queue.Remove(p.Node);
+            if(p.Node.List!=null)p.Node.List.Remove(p.Node);
             if(p.Blocked)stats.Blocked--;
             pages.Remove(p);
             Release(p);
@@ -384,6 +400,40 @@ namespace LilToon.KK
                 b.Reduction=reduced;
             }
         }
+        // A full color + mask pair may span multiple ticks even with a single
+        // actor. Stage existing mips only if the *whole* small set fits. Leave
+        // shared full pages, resident pressure and non-mipped inputs alone.
+        Plan Preview(Binding b,Plan full)
+        {
+            if(!limits.LowerMipsOnPressure || b.Plan!=null || !b.Refresh ||
+               full.Unsupported!=0 || full.LargestMipEdge<=256 || b.ChoiceSize>limits.ResidentBytes)return full;
+            int banks=0,slices=0;
+            long bytes=0;
+            foreach(var p in full.Pages)if(p!=null){
+                banks++;slices+=p.Slices.Length;
+                bytes+=p.Slices.Length*p.Format.Bytes;
+            }
+            if(slices<2 || slices>limits.UploadsPerFrame || banks>limits.RefreshAllocationsPerFrame ||
+               bytes<=limits.BytesPerFrame)return full;
+            foreach(var p in full.Pages)if(p!=null)
+                foreach(var current in pages)if(!current.Failed && current.Plan.Matches(p))return full;
+            var low=new Plan(b.Layout,b.Inputs,hints,limits.PreferredDepth,b.Active,limits.CompactUnknown8,256);
+            if(!SameRoutes(full,low))return full;
+            long extra=0;
+            bytes=0;
+            foreach(var p in low.Pages)if(p!=null){
+                bytes+=p.Slices.Length*p.Format.Bytes;
+                extra+=p.Cost;
+            }
+            if(bytes>limits.BytesPerFrame || b.ChoiceSize+extra>limits.ResidentBytes)return full;
+            b.Upgrade=full;b.UpgradeBank=0;b.UpgradeEdge=0;
+            return low;
+        }
+        static bool SameRoutes(Plan a,Plan b)
+        {
+            for(int i=0;i<a.Routes.Length;i++)if(a.Routes[i]!=b.Routes[i])return false;
+            return true;
+        }
         // Quality recovery is not a normal material edit: never replace a
         // usable low mip with a default. Keep one old page until its replacement
         // is complete. If groups would move, retain the old layout until an edit.
@@ -391,7 +441,7 @@ namespace LilToon.KK
         {
             if(reduced==b.Reduction || (reduced!=0 && reduced<b.Reduction) ||
                next.Unsupported!=0 || b.ChoiceSize>limits.ResidentBytes)return false;
-            for(int i=0;i<next.Routes.Length;i++)if(b.Plan.Routes[i]!=next.Routes[i])return false;
+            if(!SameRoutes(b.Plan,next))return false;
             for(int i=0;i<b.Pages.Length;i++){
                 var old=b.Pages[i];
                 if(old!=null && (old.Valid!=old.Mask || next.Pages[i]==null))return false;
@@ -413,6 +463,9 @@ namespace LilToon.KK
                 if(b.Staging==null)b.Staging=Acquire(b,null,target);
                 var p=b.Staging;
                 if(p.Failed || p.Blocked || (!ReferenceEquals(p.Texture,null) && (!p.Texture || !p.Texture.IsCreated()))){
+                    // Unlike pressure recovery, a preview is not a permanent
+                    // reduction. Replan once without preview if staging fails.
+                    if(b.Reduction==0)b.Check=b.Replan=true;
                     CancelUpgrade(b);b.LastChoice=epoch;b.ChoiceSize=stats.Resident;
                     return;
                 }
@@ -429,7 +482,7 @@ namespace LilToon.KK
             b.LastChecked=epoch;
             bool promote=b.Reduction!=0 && b.Upgrade==null && epoch-b.LastChoice>=120 &&
                          stats.Resident<b.ChoiceSize && Ready(b.Owner);
-            bool dirty=b.Replan,added=false,urgent=b.Plan!=null && b.Replan && b.SettleStart==0;
+            bool dirty=b.Replan,added=false,urgent=b.Waking || (b.Plan==null?b.Refresh:b.Replan && b.SettleStart==0);
             ulong enabled=b.Layout.All;
             for(int i=0;i<b.Layout.Switches.Length;i++){
                 if((b.Gates&(1UL<<i))==0)continue;
@@ -477,6 +530,7 @@ namespace LilToon.KK
                 b.Check=false;return;
             }
             SetReduction(b,reduced);
+            if(reduced==0)next=Preview(b,next);
             int oldUnsupported=b.Plan==null?0:b.Plan.Unsupported;
             stats.Unsupported+=next.Unsupported-oldUnsupported;
             if(next.Unsupported>oldUnsupported)Warn(b.Layout.Name+": unsupported inputs or too many format groups; affected slots use defaults.");
@@ -523,7 +577,7 @@ namespace LilToon.KK
         }
         static double Elapsed(long start){return (Clock.GetTimestamp()-start)*1000.0/Clock.Frequency;}
 
-        bool Next(Page page)
+        bool Next(Page page,bool refresh)
         {
             if(!page.Texture){
                 if(stats.Resident+page.Plan.Cost>limits.ResidentBytes){
@@ -533,7 +587,11 @@ namespace LilToon.KK
                     }
                     return false;
                 }
-                if(stats.LastAllocations>=limits.AllocationsPerFrame)return false;
+                // A small color page and its clamp mask can recover together.
+                // Never reserve the second page if its first slice cannot fit.
+                if(stats.LastAllocations>=limits.AllocationsPerFrame &&
+                   (!refresh || stats.LastAllocations>=limits.RefreshAllocationsPerFrame ||
+                    stats.LastUploadBytes+page.Plan.Format.Bytes>limits.BytesPerFrame))return false;
                 if(page.Blocked){page.Blocked=false;stats.Blocked--;}
                 long start=Clock.GetTimestamp();
                 page.Texture=Upload.Allocate(page.Plan,limits.Filter);
@@ -566,27 +624,45 @@ namespace LilToon.KK
             Flag(page);
             return true;
         }
-        void RunQueue(long start)
+        void RunQueue(long start,LinkedList<Page> work)
         {
             int skipped=0;
-            while(queue.Count>0 && skipped<queue.Count){
+            while(work.Count>0 && skipped<work.Count){
                 if(stats.LastUploads>=limits.UploadsPerFrame)break;
                 if(((!stalled && stats.LastPlans!=0) || stats.LastUploads!=0 || stats.LastAllocations!=0) &&
                    Elapsed(start)>=limits.Milliseconds)break;
-                var page=queue.First.Value;
-                queue.RemoveFirst();
+                var page=work.First.Value;
+                work.RemoveFirst();
                 try {
                     bool allocating=!page.Texture;
-                    skipped=Next(page)?0:skipped+1;
+                    bool progress=Next(page,work==visible);
+                    skipped=progress?0:skipped+1;
                     // Publish at least one slice of each new page before
                     // spending a later frame on another empty allocation.
-                    if(allocating && page.Texture)queue.AddFirst(page.Node);
-                    else if(page.Pending!=0)Enqueue(page);
+                    if(allocating && page.Texture)work.AddFirst(page.Node);
+                    else if(page.Pending!=0){
+                        if(page.Blocked)Enqueue(page);
+                        else work.AddLast(page.Node);
+                    }
                 }catch(Exception error){
                     Release(page);page.Failed=true;stats.Failed++;Flag(page);
                     Warn("Pack failed; affected slots use defaults. "+error.Message);
                 }
             }
+        }
+        void Verify(Binding b)
+        {
+            // CopyPropertiesFromMaterial may also overwrite private uniforms.
+            for(int j=0;j<b.Pages.Length;j++){
+                var page=b.Pages[j];
+                if(page!=null && !ReferenceEquals(page.Texture,null) &&
+                   (!page.Texture || !page.Texture.IsCreated())){
+                    Release(page);page.Valid=0;page.Pending=page.Mask;Enqueue(page);Flag(page);
+                }
+                if(!b.Publish && b.Owner.GetTexture(pageIds[j])!=Bound(b,j))b.Repair=b.Publish=true;
+            }
+            if(!b.Publish)for(int j=0;j<b.Published.Length;j++)
+                if(b.Owner.GetVector(indexIds[j])!=b.Published[j]){b.Repair=b.Publish=true;break;}
         }
         // pollCount bounds unsolicited changes. ME notifications and initial
         // registration bypass this delay; Inspector-only transforms need no work.
@@ -601,10 +677,32 @@ namespace LilToon.KK
                 var b=list[i];
                 if(!b.Owner || b.Owner.shader!=b.Shader || b.Owner.GetFloat(Layout.Marker)!=b.Layout.Key)Forget(b.Owner);
             }
+            // Reserve a regular turn during sustained edits, but only if
+            // there is a regular binding that actually needs the planner.
+            bool background=false;
+            if(epoch%4==0 && priority.Count!=0)foreach(var b in list)
+                if(b.Check && !b.Refresh){background=true;break;}
+            int fastPlans=limits.PlansPerFrame-(background?1:0);
+            while(priority.Count!=0 && stats.LastPlans<fastPlans){
+                var b=priority.Dequeue();
+                if(!b.Refresh)continue;
+                Rescan(b);
+                b.Refresh=b.Waking=false;
+                Verify(b);
+                // Promote once in FIFO order, even if ME touches the same page
+                // every frame while older materials are still waiting.
+                for(int j=0;j<b.Pages.Length;j++){
+                    var p=b.Pages[j];
+                    if(p!=null && p.Node.List==queue && !p.Blocked){
+                        queue.Remove(p.Node);visible.AddLast(p.Node);
+                    }
+                }
+                if(Elapsed(start)>=limits.Milliseconds)break;
+            }
             for(int i=0;i<list.Count && stats.LastPlans<limits.PlansPerFrame;i++){
                 if(planCursor>=list.Count)planCursor=0;
                 var b=list[planCursor++];
-                if(!b.Check)continue;
+                if(!b.Check || b.Refresh)continue;
                 Rescan(b);
                 if(Elapsed(start)>=limits.Milliseconds)break;
             }
@@ -612,18 +710,9 @@ namespace LilToon.KK
             for(int i=0;i<count;i++){
                 if(poll>=list.Count)poll=0;
                 var b=list[poll++];
+                if(b.Refresh)continue;
                 Rescan(b);
-                // CopyPropertiesFromMaterial may also overwrite private uniforms.
-                for(int j=0;j<b.Pages.Length;j++){
-                    var page=b.Pages[j];
-                    if(page!=null && !ReferenceEquals(page.Texture,null) &&
-                       (!page.Texture || !page.Texture.IsCreated())){
-                        Release(page);page.Valid=0;page.Pending=page.Mask;Enqueue(page);Flag(page);
-                    }
-                    if(!b.Publish && b.Owner.GetTexture(pageIds[j])!=Bound(b,j))b.Repair=b.Publish=true;
-                }
-                if(!b.Publish)for(int j=0;j<b.Published.Length;j++)
-                    if(b.Owner.GetVector(indexIds[j])!=b.Published[j]){b.Repair=b.Publish=true;break;}
+                Verify(b);
             }
             if(limits.LowerMipsOnPressure && (stats.LastPlans>0 || (stats.Blocked>0 && epoch%60==0)))Rebalance();
             if(epoch%128==0)hints.Prune();
@@ -634,9 +723,13 @@ namespace LilToon.KK
             stats.LastPlanMs=Elapsed(start);
             int flushed=stats.Flushes;
             SubmitRetired(false);
-            if(flushed==stats.Flushes || stalled)RunQueue(start);
+            if(flushed==stats.Flushes || stalled){
+                if(epoch%4==0)RunQueue(start,queue);
+                RunQueue(start,visible);
+                if(epoch%4!=0)RunQueue(start,queue);
+            }
             // Continuous edits must not consume every frame's entire budget.
-            stalled=queue.Count!=0 && stats.LastUploads==0 && stats.LastAllocations==0;
+            stalled=(queue.Count+visible.Count)!=0 && stats.LastUploads==0 && stats.LastAllocations==0;
             foreach(var b in list){
                 if(b.Upgrade!=null)Upgrade(b);
                 if(b.Publish && b.Plan!=null)Publish(b);
@@ -648,7 +741,7 @@ namespace LilToon.KK
             if(disposed)return;
             while(list.Count>0)Forget(list[list.Count-1].Owner);
             SubmitRetired(true);
-            hints.Clear();queue.Clear();gpu.Dispose();disposed=true;
+            hints.Clear();priority.Clear();queue.Clear();visible.Clear();gpu.Dispose();disposed=true;
         }
     }
 }

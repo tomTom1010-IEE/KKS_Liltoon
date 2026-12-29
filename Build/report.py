@@ -134,7 +134,7 @@ def report(r,files):
 - MaterialAPI.SetShader 只换 Shader，不会复制整个材质。清单按目标模板设置 {len(r['presets'])} 个渲染状态默认值，测试故意污染初值，并在逗号小数区域设置下验证切换。普通透明的 DstBlend 从 10 手动改为 0 时有 {measured("switching","lilToonTransparent","oldDst")['changed']} 个像素发生变化；恢复 10 后与初始帧相同。设置只在切换时应用。
 - 原生材质：读取本地 cf_m_face_00、cf_m_hair_f_01_00、cf_m_sirome_00 的引用，在测试球、蒙皮球或眼部模板平面上验证。保持主图、法线、覆盖层和液体原始槽；DetailMask 的 1-G 与独立反相图差值 {value("effects","PASS"+chr(9)+"detail G vs 1-G ")}。眼白 2801 时调整前发透明度，模板内变化 {measured('nativehair','lilToonKKSHairFront','eye2801_100')['changed']} 像素、模板外为 0；眼白 2901 时变化为 0。
 - 深度探测：普通透明与硬深度对照 {value("passes","PASS"+chr(9)+"depth dither/full lilToonTransparent ")} 像素；只画 DEPTH_ONLY 时 TwoPass 为 {value("passes","PASS"+chr(9)+"depth-only dither/full lilToonTwoPassTransparent ")}。TwoPass 两者 FORWARD_BACK 写深度时均可挡住整层。三个 GrabPass 强度变化均改变画面。
-- 另建无插件引用的 5.6 空白 Player，使用 BepInEx 5.4.23.5 Chainloader 和原依赖解析器。模拟 Koikatu、CharaStudio 的进程名，自动解析同目录 DLL，测试贴图由红变绿和禁用清理；OtherPlayer 被过滤。默认轮询及可选 ME 事件路径分别测试，渲染一致。
+- 另建无插件引用的 5.6 空白 Player，使用 BepInEx 5.4.23.5 Chainloader 和原依赖解析器。模拟 Koikatu、CharaStudio 的进程名，自动解析同目录 DLL，测试贴图由红变绿和禁用清理；OtherPlayer 被过滤。默认渲染器通知及旧版 ME 事件路径分别测试，渲染一致。原生皮肤用例关闭两套 ME 补丁，单独验证轮询回退。
 - **界限：** 未执行游戏启动器、Doorstop 或真实游戏脚本。CommonLib 的资产入口由测试桩接到实包；BepInEx 启动与 ME 宿主分别验证。只读游戏预制体依赖时有 {missing} 条缺游戏脚本警告；空白宿主中 HarmonyX 探测旧运行时 API 有警告。未实例化游戏角色，不含游戏贴图或对应截图。
 - 使用游戏副本验证 Maker / Studio 真实启动、多人、切换服装、保存副本和重启读回、跨插件覆盖与特殊后处理。仅检测实时 Forward，不推断 VR、其他 Unity 或渲染后端兼容性。
 
