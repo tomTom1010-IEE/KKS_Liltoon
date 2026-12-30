@@ -2,6 +2,8 @@
 
 [English](README.md) | **简体中文**
 
+[ME 向量参数手册](Documentation~/VectorGuide.zh-CN.md) · [English guide](Documentation~/VectorGuide.en.md) · [KK / KKS 向量审计](Documentation~/VectorAudit.zh-CN.md) · [变体对照表](Documentation~/VectorMatrix.csv)
+
 面向 **Koikatsu Sunshine（KKS）**、Unity 2019.4.9f1 Built-in Render Pipeline 与 MaterialEditor 的非官方 lilToon 移植项目。
 
 本项目的目标不是把 VRChat 运行环境整体搬进 KKS，而是在 KKS 可用的渲染条件下尽量保留 lilToon 的属性名称、参数语义和普通服装材质效果，让已有 lilToon 资产更容易迁移到 MaterialEditor。

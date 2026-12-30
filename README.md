@@ -2,6 +2,8 @@
 
 **English** | [简体中文](README_CN.md)
 
+[ME vector guide](Documentation~/VectorGuide.en.md) · [中文手册](Documentation~/VectorGuide.zh-CN.md) · [Vector audit (中文)](Documentation~/VectorAudit.zh-CN.md) · [Variant matrix](Documentation~/VectorMatrix.csv)
+
 An unofficial lilToon port for **Koikatsu Sunshine (KKS)**, Unity 2019.4.9f1 Built-in Render Pipeline, and MaterialEditor.
 
 The goal is not to reproduce the entire VRChat runtime inside KKS. Instead, this project preserves lilToon's property names, parameter semantics, and common clothing-material effects wherever the KKS rendering environment allows it, making existing lilToon assets easier to migrate to MaterialEditor.
