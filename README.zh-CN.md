@@ -6,6 +6,8 @@
 
 Hotfix 2 修复了角色重新显示时因缓存恢复延迟而短暂变白，以及复制材质后换图可能短暂显示原材质贴图的问题。包含 Hotfix 1 的贴图导入修复。
 
+面板里遇到 RGBA 数字框？查看 [ME 向量参数手册](https://github.com/tomTom1010-IEE/KKS_Liltoon/blob/KK/Documentation~/VectorGuide.zh-CN.md) · [English guide](https://github.com/tomTom1010-IEE/KKS_Liltoon/blob/KK/Documentation~/VectorGuide.en.md) · [KK / KKS 向量审计](https://github.com/tomTom1010-IEE/KKS_Liltoon/blob/KK/Documentation~/VectorAudit.zh-CN.md) · [变体对照表](https://github.com/tomTom1010-IEE/KKS_Liltoon/blob/KK/Documentation~/VectorMatrix.csv)。
+
 ## 安装
 
 **从 v0.2.0-test 或 Hotfix 1 升级：** 退出游戏和 Studio，用新包中的文件**同时替换** `BepInEx/plugins/LilToonKK/` 下的 `KK_LilToon.dll` 和 `LilToon.KK.Runtime.dll`。保留原 zipmod。公开贴图槽和存档格式不变，无需重导贴图或重存角色卡、场景。

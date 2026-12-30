@@ -1,5 +1,7 @@
 # lilToon for Koikatu (KK)
 
+[ME vector guide](Documentation~/VectorGuide.en.md) · [中文手册](Documentation~/VectorGuide.zh-CN.md) · [Vector audit (中文)](Documentation~/VectorAudit.zh-CN.md) · [Variant matrix](Documentation~/VectorMatrix.csv)
+
 **[Download KK v0.2.0-test Hotfix 2](https://github.com/tomTom1010-IEE/KKS_Liltoon/releases/download/KK-v0.2.0-test-hotfix2/lilToon_KK_v0.2.0-test-hotfix2.zip)** · [Release notes](https://github.com/tomTom1010-IEE/KKS_Liltoon/releases/tag/KK-v0.2.0-test-hotfix2) · [Checksums](https://github.com/tomTom1010-IEE/KKS_Liltoon/releases/download/KK-v0.2.0-test-hotfix2/SHA256SUMS-hotfix2.txt) · [中文安装说明](README.zh-CN.md) · [KKS / Sunshine](https://github.com/tomTom1010-IEE/KKS_Liltoon/tree/master)
 
 An unofficial port of [lilToon](https://github.com/lilxyzw/lilToon) for **Windows Koikatu and CharaStudio** (Unity 5.6.2f1, Direct3D 11, Linear, Forward). This branch targets classic KK, not Koikatsu Sunshine or VR.
